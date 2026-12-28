@@ -1254,7 +1254,7 @@ func _update_npc_team_support(delta: float) -> void:
                 zombie.queue_free()
                 _say("A survivor team coordinated and secured the perimeter.")
 
-func _update_social_life(delta: float) -> void
+func _update_social_life(delta: float) -> void:
     for i in range(npc_nodes.size()):
         var first: CharacterBody3D = npc_nodes[i]
         if not is_instance_valid(first):
