@@ -327,7 +327,7 @@ func _save_game() -> void:
     var relationships_saved: Array[Dictionary] = []
     for n in npc_nodes:
         if is_instance_valid(n):
-            relationships_saved.append({"name": n.name, "bonds": n.get_meta("bonds", {}), "home": String(n.get_meta("home", "Homeless"))})
+            relationships_saved.append({"name": n.name, "bonds": n.get_meta("bonds", {}), "home": String(n.get_meta("home", "Homeless")), "home_position": n.get_meta("home_position", n.global_position)})
     cfg.set_value("world", "social", relationships_saved)
     var resources_saved: Array[Dictionary] = []
     for item in resource_nodes:
@@ -407,6 +407,7 @@ func _load_game() -> void:
             if survivor.name == String(social_data.get("name", "")):
                 survivor.set_meta("bonds", social_data.get("bonds", {}))
                 survivor.set_meta("home", String(social_data.get("home", "Homeless")))
+                survivor.set_meta("home_position", social_data.get("home_position", survivor.global_position))
                 break
     var saved_resources: Array = cfg.get_value("world", "resource_states", [])
     for i in range(mini(saved_resources.size(), resource_nodes.size())):
@@ -993,10 +994,12 @@ func _assign_survivor_housing() -> void:
         for house_index in range(houses.size()):
             if slots < (house_index + 1) * 2:
                 survivor.set_meta("home", "Home %02d" % (house_index + 1))
+                survivor.set_meta("home_position", houses[house_index].global_position + Vector3(0, 0.95, 2.8))
                 assigned = true
                 break
         if not assigned:
             survivor.set_meta("home", "Homeless")
+            survivor.set_meta("home_position", survivor.global_position)
         slots += 1
 
 func _update_social_life(delta: float) -> void:
@@ -1171,29 +1174,48 @@ func _update_survivors(delta: float) -> void:
                 npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 0.12))
         var think := float(npc.get_meta("think")) - delta
         var target: Vector3 = npc.get_meta("target")
+        var schedule_phase := day_clock / DAY_LENGTH
+        var is_night_time := _is_night()
+        var weather_shelter := active_weather_event in ["Heavy Rain", "Blizzard", "Thunderstorm"]
+        var assigned_home: Vector3 = npc.get_meta("home_position", npc.position)
         if think <= 0.0 or npc.position.distance_to(target) < 1.2:
-            if npc.position.distance_to(target) < 1.5:
+            if npc.position.distance_to(target) < 1.5 and String(npc.get_meta("state", "")) == "Working":
                 _complete_npc_work(npc, String(npc.get_meta("role")))
-            if energy < 18.0:
+            if is_night_time and String(npc.get_meta("home", "Homeless")) != "Homeless":
+                npc.set_meta("state", "Sleeping")
+                target = assigned_home
+                npc.set_meta("energy", minf(100.0, energy + delta * 0.8 + 5.0))
+            elif energy < 18.0:
                 npc.set_meta("state", "Resting")
-                target = Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
+                target = assigned_home if String(npc.get_meta("home", "Homeless")) != "Homeless" else Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
                 npc.set_meta("energy", minf(100.0, energy + 13.0))
             elif hunger < 22.0 and food > 0:
                 food -= 1
                 npc.set_meta("hunger", 100.0)
                 npc.set_meta("state", "Eating")
-                target = npc.position
+                target = assigned_home
+            elif schedule_phase > 0.34 and schedule_phase < 0.52 and npc_nodes.size() > 1:
+                npc.set_meta("state", "Socializing")
+                target = Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7))
+            elif weather_shelter and randf() < 0.72:
+                npc.set_meta("state", "Sheltering")
+                target = assigned_home if String(npc.get_meta("home", "Homeless")) != "Homeless" else Vector3(randf_range(-4, 4), 0.95, randf_range(-4, 4))
             else:
                 var role := String(npc.get_meta("role"))
-                npc.set_meta("state", role)
+                npc.set_meta("state", "Working")
                 target = _survivor_work_target(role)
             npc.set_meta("target", target)
             npc.set_meta("think", randf_range(3.0, 7.0))
         var move: Vector3 = target - npc.position
         var is_moving: bool = move.length() > 0.8
         if is_moving:
-            npc.velocity.x = move.normalized().x * 1.05
-            npc.velocity.z = move.normalized().z * 1.05
+            var npc_speed := 1.05
+            if active_weather_event in ["Heavy Rain", "Blizzard", "Thunderstorm"]:
+                npc_speed *= 0.62
+            if String(npc.get_meta("state", "")) in ["Sleeping", "Resting", "Eating"]:
+                npc_speed *= 0.75
+            npc.velocity.x = move.normalized().x * npc_speed
+            npc.velocity.z = move.normalized().z * npc_speed
             npc.move_and_slide()
         var anim_time := float(npc.get_meta("anim_time", 0.0)) + delta * (6.0 if is_moving else 1.8)
         npc.set_meta("anim_time", anim_time)
