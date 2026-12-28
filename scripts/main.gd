@@ -1594,7 +1594,7 @@ func _work_group_size(group_name: String) -> int:
 func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
     if role in ["Gatherer", "Forager", "Lumberjack"]:
         var wanted_kind := "food" if role == "Forager" else "wood"
-        var resource_index := -1
+        var nearest_resource_index := -1
         var best_distance := 99999.0
         for i in range(resource_nodes.size()):
             var item: Dictionary = resource_nodes[i]
@@ -1608,8 +1608,8 @@ func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
             var d := npc.global_position.distance_to(Vector3(item.get("position", Vector3.ZERO)))
             if d < best_distance:
                 best_distance = d
-                resource_index = i
-        npc.set_meta("resource_target", resource_index)
+                nearest_resource_index = i
+        npc.set_meta("resource_target", nearest_resource_index)
     var group_name := String(npc.get_meta("work_group", _work_group_for_role(role)))
     var team_bonus := 1 if _work_group_size(group_name) >= 2 else 0
     match role:
