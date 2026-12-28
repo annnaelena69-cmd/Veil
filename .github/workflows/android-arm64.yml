@@ -73,7 +73,7 @@ jobs:
           test -s "$TEMPLATE_DIR/version.txt"
           echo "Installed template version:"
           cat "$TEMPLATE_DIR/version.txt"
-          grep -q '^4\\.4\\.1\\.stable' "$TEMPLATE_DIR/version.txt"
+          grep -Fxq '4.4.1.stable' "$TEMPLATE_DIR/version.txt"
 
           echo "Java:"
           java -version
