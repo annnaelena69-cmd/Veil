@@ -37,6 +37,7 @@ func _ready() -> void:
         return
     model_instance.name = "ImportedGLBCharacter"
     actor.add_child(model_instance)
+    _apply_actor_tint()
     animation_player = _find_animation_player(model_instance)
     _hide_procedural_visuals()
     if animation_player == null:
@@ -82,3 +83,27 @@ func _hide_procedural_visuals() -> void:
             continue
         if child is MeshInstance3D or child is Skeleton3D or child.name == "ProceduralRig":
             child.visible = false
+
+func _apply_actor_tint() -> void:
+    if not is_instance_valid(actor) or not is_instance_valid(model_instance):
+        return
+    var tint: Color = actor.get_meta("visual_tint", Color.WHITE)
+    if tint == Color.WHITE:
+        return
+    _tint_meshes(model_instance, tint)
+
+func _tint_meshes(node: Node, tint: Color) -> void:
+    if node is MeshInstance3D:
+        var mesh_instance := node as MeshInstance3D
+        if mesh_instance.mesh != null:
+            for surface in range(mesh_instance.mesh.get_surface_count()):
+                var source := mesh_instance.get_active_material(surface)
+                var material: StandardMaterial3D
+                if source is StandardMaterial3D:
+                    material = (source as StandardMaterial3D).duplicate() as StandardMaterial3D
+                else:
+                    material = StandardMaterial3D.new()
+                material.albedo_color = material.albedo_color * tint
+                mesh_instance.set_surface_override_material(surface, material)
+    for child in node.get_children():
+        _tint_meshes(child, tint)
