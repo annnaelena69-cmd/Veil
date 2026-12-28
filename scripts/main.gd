@@ -56,6 +56,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
     _move_player(delta)
+    _follow_camera()
     _update_survivors(delta)
     _update_zombies(delta)
     _update_survival(delta)
@@ -117,6 +118,14 @@ func _make_world() -> void:
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
         if Vector2(p.x, p.z).length() > 9.0:
             _make_berry_bush(p)
+    # Ensure visible scenery close to the starting settlement.
+    for i in range(24):
+        var a := TAU * float(i) / 24.0
+        var near_pos := Vector3(cos(a) * randf_range(9.0, 17.0), 0, sin(a) * randf_range(9.0, 17.0))
+        if i % 3 == 0:
+            _make_rock(near_pos, randf_range(0.7, 1.0))
+        else:
+            _make_tree(near_pos, randf_range(0.7, 1.0))
     # Ruined outposts and supply caches make the surrounding map worth exploring.
     for i in range(7):
         var angle := TAU * float(i) / 7.0
@@ -214,12 +223,20 @@ func _make_player() -> void:
     head.material_override = _mat(Color("#b98e70"))
     player.add_child(head)
     camera = Camera3D.new()
+    camera.name = "IsometricCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = 30.0
-    camera.position = Vector3(0, 21, 21)
-    camera.rotation_degrees = Vector3(45, 0, 0)
-    camera.current = true
-    player.add_child(camera)
+    camera.size = 24.0
+    camera.near = 0.1
+    camera.far = 260.0
+    add_child(camera)
+    _follow_camera()
+    camera.make_current()
+
+func _follow_camera() -> void:
+    if not is_instance_valid(camera) or not is_instance_valid(player):
+        return
+    camera.global_position = player.global_position + Vector3(0.0, 26.0, 26.0)
+    camera.look_at(player.global_position + Vector3(0.0, 0.7, 0.0), Vector3.UP)
 
 func _make_survivors() -> void:
     var names := ["Mira", "Jonas", "Rafi", "Nara", "Dimas"]
@@ -564,23 +581,23 @@ func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
         "House":
             _box(root, Vector3(0, 1.0, 0), Vector3(3.8, 2.0, 3.2), wood_color)
             _box(root, Vector3(0, 2.2, 0), Vector3(4.2, 0.35, 3.6), roof_color)
-            _box(root, Vector3(0, 0.8, -1.64), Vector3(0.9, 1.5, 0.08), Color("#352c25", 0.6 if ghost else 1.0))
+            _box(root, Vector3(0, 0.8, -1.64), Vector3(0.9, 1.5, 0.08), _alpha_color("#352c25", 0.6 if ghost else 1.0))
         "Fence":
             _box(root, Vector3(0, 0.8, 0), Vector3(3.6, 1.6, 0.28), wood_color)
             for x in [-1.5, 0.0, 1.5]:
                 _box(root, Vector3(x, 0.8, 0), Vector3(0.18, 1.9, 0.42), roof_color)
         "Storage":
-            _box(root, Vector3(0, 0.9, 0), Vector3(2.8, 1.8, 2.8), Color("#8c704d", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 0.9, 0), Vector3(2.8, 1.8, 2.8), _alpha_color("#8c704d", 0.55 if ghost else 1.0))
             _box(root, Vector3(0, 1.9, 0), Vector3(3.0, 0.25, 3.0), roof_color)
         "Workshop":
-            _box(root, Vector3(0, 1.0, 0), Vector3(3.8, 2.0, 3.2), Color("#777064", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 1.0, 0), Vector3(3.8, 2.0, 3.2), _alpha_color("#777064", 0.55 if ghost else 1.0))
             _box(root, Vector3(0, 2.2, 0), Vector3(4.0, 0.3, 3.4), roof_color)
-            _box(root, Vector3(0, 0.45, -1.7), Vector3(1.8, 0.9, 0.25), Color("#4b4034", 0.6 if ghost else 1.0))
+            _box(root, Vector3(0, 0.45, -1.7), Vector3(1.8, 0.9, 0.25), _alpha_color("#4b4034", 0.6 if ghost else 1.0))
         "Farm":
-            _box(root, Vector3(0, 0.12, 0), Vector3(4.0, 0.24, 3.0), Color("#6e5737", 0.6 if ghost else 1.0))
+            _box(root, Vector3(0, 0.12, 0), Vector3(4.0, 0.24, 3.0), _alpha_color("#6e5737", 0.6 if ghost else 1.0))
             for x in [-1.2, 0.0, 1.2]:
                 for z in [-0.8, 0.0, 0.8]:
-                    _box(root, Vector3(x, 0.4, z), Vector3(0.25, 0.55, 0.25), Color("#668348", 0.6 if ghost else 1.0))
+                    _box(root, Vector3(x, 0.4, z), Vector3(0.25, 0.55, 0.25), _alpha_color("#668348", 0.6 if ghost else 1.0))
         "Watchtower":
             _box(root, Vector3(0, 1.8, 0), Vector3(0.35, 3.6, 0.35), wood_color)
             _box(root, Vector3(0, 3.3, 0), Vector3(2.2, 0.25, 2.2), roof_color)
@@ -708,6 +725,11 @@ func _box(parent: Node3D, pos: Vector3, dimensions: Vector3, color: Color) -> vo
     part.position = pos
     part.material_override = _mat(color)
     parent.add_child(part)
+
+func _alpha_color(hex_color: String, alpha: float) -> Color:
+    var result := Color(hex_color)
+    result.a = alpha
+    return result
 
 func _mat(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
