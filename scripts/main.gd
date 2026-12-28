@@ -382,7 +382,7 @@ func _save_game() -> void:
     var structures: Array[Dictionary] = []
     for n in built_nodes:
         if is_instance_valid(n):
-            structures.append({"kind": String(n.get_meta("kind", "House")), "position": n.position, "rotation": n.rotation.y})
+            structures.append({"kind": String(n.get_meta("kind", "House")), "position": n.position, "rotation": n.rotation.y, "level": int(n.get_meta("level", 1)), "integrity": float(n.get_meta("integrity", 100.0))})
     cfg.set_value("world", "structures", structures)
     var survivors: Array[Dictionary] = []
     for n in npc_nodes:
@@ -456,6 +456,9 @@ func _load_game() -> void:
         add_child(root)
         _build_structure_mesh(root, String(data["kind"]), false)
         root.set_meta("kind", String(data["kind"]))
+        root.set_meta("level", clampi(int(data.get("level", 1)), 1, 3))
+        root.set_meta("integrity", clampf(float(data.get("integrity", 100.0)), 0.0, 100.0))
+        _apply_structure_level(root)
         built_nodes.append(root)
     for n in npc_nodes:
         if is_instance_valid(n): n.queue_free()
@@ -1565,7 +1568,7 @@ func _make_hud() -> void:
     layer.add_child(message_label)
 
     var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE", "EXPEDITION", "REGION", "DIPLOMACY", "VEHICLE"]
-    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony, _start_expedition, _travel_region, _open_diplomacy, _toggle_vehicle]
+    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony, _start_expedition, _travel_region, _open_diplomacy, _toggle_vehicle, _maintain_nearest_structure]
     for i in range(captions.size()):
         var column := i % 7
         var row := int(i / 7)
@@ -2430,6 +2433,7 @@ func _place_build() -> void:
     _build_structure_mesh(root, kind, false)
     root.set_meta("kind", kind)
     root.set_meta("integrity", 100.0)
+    root.set_meta("level", 1)
     root.set_meta("worker_count", 0)
     built_nodes.append(root)
     _assign_survivor_housing()
@@ -2439,6 +2443,73 @@ func _place_build() -> void:
         build_preview.queue_free()
         build_preview = null
     _create_preview()
+
+func _apply_structure_level(structure: Node3D) -> void:
+    var level := clampi(int(structure.get_meta("level", 1)), 1, 3)
+    structure.scale = Vector3.ONE * (1.0 + float(level - 1) * 0.045)
+    structure.set_meta("integrity", clampf(float(structure.get_meta("integrity", 100.0)), 0.0, 100.0))
+    # Small upgrade marker makes progression readable without replacing the base model.
+    var marker_node := structure.get_node_or_null("UpgradeMarker")
+    if is_instance_valid(marker_node):
+        marker_node.queue_free()
+    if level > 1:
+        var marker_root := Node3D.new()
+        marker_root.name = "UpgradeMarker"
+        structure.add_child(marker_root)
+        var trim := MeshInstance3D.new()
+        var trim_mesh := BoxMesh.new()
+        trim_mesh.size = Vector3(0.9 + level * 0.22, 0.12, 0.12)
+        trim.mesh = trim_mesh
+        trim.position = Vector3(0, 2.65 + float(level - 2) * 0.18, 0)
+        var trim_mat := StandardMaterial3D.new()
+        trim_mat.albedo_color = Color("#c6a36a") if level == 2 else Color("#8db8a0")
+        trim_mat.metallic = 0.28
+        trim_mat.roughness = 0.48
+        trim.material_override = trim_mat
+        marker_root.add_child(trim)
+
+
+func _maintain_nearest_structure() -> void:
+    var nearest: Node3D = null
+    var nearest_distance := 8.5
+    for structure in built_nodes:
+        if not is_instance_valid(structure):
+            continue
+        var distance := player.global_position.distance_to(structure.global_position)
+        if distance < nearest_distance:
+            nearest = structure
+            nearest_distance = distance
+    if nearest == null:
+        _say("Move within 8.5 m of a building to repair or upgrade it.")
+        return
+    var integrity := float(nearest.get_meta("integrity", 100.0))
+    if integrity < 99.5:
+        if wood < 2 or stone < 1:
+            _say("Repair needs 2 wood and 1 stone.")
+            return
+        wood -= 2
+        stone -= 1
+        nearest.set_meta("integrity", minf(100.0, integrity + 35.0))
+        _say("%s repaired: integrity %.0f%%." % [String(nearest.get_meta("kind", "Structure")), float(nearest.get_meta("integrity"))])
+        return
+    var level := int(nearest.get_meta("level", 1))
+    if level >= 3:
+        _say("This structure has reached upgrade level 3.")
+        return
+    var wood_cost := 4 + level * 3
+    var stone_cost := 2 + level
+    var plank_cost := 1 + level
+    if wood < wood_cost or stone < stone_cost or planks < plank_cost:
+        _say("Upgrade L%d needs %d wood, %d stone and %d planks." % [level + 1, wood_cost, stone_cost, plank_cost])
+        return
+    wood -= wood_cost
+    stone -= stone_cost
+    planks -= plank_cost
+    nearest.set_meta("level", level + 1)
+    nearest.set_meta("integrity", 100.0)
+    _apply_structure_level(nearest)
+    _say("%s upgraded to level %d. Improvements are saved with your colony." % [String(nearest.get_meta("kind", "Structure")), level + 1])
+
 
 func _can_place_build(kind: String) -> bool:
     var candidate := _build_position()
@@ -3069,7 +3140,7 @@ func _update_world_events(delta: float) -> void:
             if not built_nodes.is_empty() and randf() < 0.45:
                 var damaged: Node3D = built_nodes[randi_range(0, built_nodes.size() - 1)]
                 if is_instance_valid(damaged):
-                    damaged.set_meta("damaged", true)
+                    damaged.set_meta("integrity", maxf(15.0, float(damaged.get_meta("integrity", 100.0)) - randf_range(18.0, 35.0)))
             _say("DISASTER: thunderstorm. Inspect and repair your settlement.")
     var tint := Color("#8296a0")
     if active_weather_event == "Heatwave":
