@@ -27,15 +27,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f VEIL-CC0-Character-Assets.zip ]; then
-            unzip -o VEIL-CC0-Character-Assets.zip -d .
-            test -s assets/characters/UAL2_Standard.glb
-            test -s assets/characters/base/Superhero_Female_FullBody.gltf
-            echo "Licensed CC0 character assets installed."
-          else
-            echo "::warning::VEIL-CC0-Character-Assets.zip is not in the repository yet; procedural fallback will be used."
+          ASSET_ZIP=""
+          if [ -f VEIL-CC0-Character-Assets-FIXED.zip ]; then
+            ASSET_ZIP="VEIL-CC0-Character-Assets-FIXED.zip"
+          elif [ -f VEIL-CC0-Character-Assets.zip ]; then
+            ASSET_ZIP="VEIL-CC0-Character-Assets.zip"
           fi
 
+          if [ -n "$ASSET_ZIP" ]; then
+            echo "Installing assets from $ASSET_ZIP"
+            unzip -o "$ASSET_ZIP" -d .
+            test -s assets/characters/UAL2_Standard.glb
+            test -s assets/characters/UAL2_LICENSE_CC0.txt
+            test -s assets/characters/base/Superhero_Female_FullBody.gltf
+            echo "Licensed CC0 character and animation assets installed."
+          else
+            echo "::warning::No bundled CC0 asset ZIP found; procedural fallback will be used."
+          fi
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
