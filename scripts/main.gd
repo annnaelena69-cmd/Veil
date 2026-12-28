@@ -1676,6 +1676,7 @@ func _place_build() -> void:
     _build_structure_mesh(root, kind, false)
     root.set_meta("kind", kind)
     built_nodes.append(root)
+    _assign_survivor_housing()
     _say(kind + " constructed. Your settlement is growing.")
     if is_instance_valid(build_preview):
         build_preview.queue_free()
