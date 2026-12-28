@@ -74,6 +74,8 @@ var region_names := ["Green Valley", "Frozen North", "Ashen Coast", "Pine Highla
 var faction_names := ["Free Settlers", "Northern Watch", "River Traders"]
 var faction_relations := [50, 35, 60]
 var faction_trade_timer := 0.0
+var remote_colonies: Array[Dictionary] = []
+var remote_colony_tick := 0.0
 var weather_event_timer := 95.0
 var active_weather_event := "Clear"
 var vehicle_active := false
@@ -82,6 +84,7 @@ var vehicle_fuel_timer := 0.0
 func _ready() -> void:
     randomize()
     Engine.max_fps = fps_limit
+    _ensure_remote_colonies()
     _make_environment()
     _make_world()
     _make_player()
@@ -205,6 +208,8 @@ func _new_game() -> void:
     player_hunger = 100.0
     day_number = 1
     day_clock = 75.0
+    remote_colony_tick = 0.0
+    _ensure_remote_colonies(true)
     season_index = 0
     farm_timer = 0.0
     builder_progress = 0
@@ -308,6 +313,8 @@ func _save_game() -> void:
     cfg.set_value("expedition", "site", expedition_site)
     cfg.set_value("world", "region_index", region_index)
     cfg.set_value("world", "faction_relations", faction_relations)
+    cfg.set_value("colonies", "states", remote_colonies)
+    cfg.set_value("colonies", "tick", remote_colony_tick)
     cfg.set_value("world", "weather_timer", weather_event_timer)
     cfg.set_value("world", "weather_event", active_weather_event)
     cfg.set_value("world", "vehicle_active", vehicle_active)
@@ -367,6 +374,11 @@ func _load_game() -> void:
     expedition_site = String(cfg.get_value("expedition", "site", ""))
     region_index = clampi(int(cfg.get_value("world", "region_index", 0)), 0, region_names.size() - 1)
     faction_relations = cfg.get_value("world", "faction_relations", [50, 35, 60])
+    remote_colonies.clear()
+    for colony_data in cfg.get_value("colonies", "states", []):
+        remote_colonies.append(colony_data)
+    remote_colony_tick = float(cfg.get_value("colonies", "tick", 0.0))
+    _ensure_remote_colonies()
     weather_event_timer = float(cfg.get_value("world", "weather_timer", 95.0))
     active_weather_event = String(cfg.get_value("world", "weather_event", "Clear"))
     vehicle_active = bool(cfg.get_value("world", "vehicle_active", false))
@@ -2199,7 +2211,11 @@ func _open_diplomacy() -> void:
         faction_relations[1] = mini(100, faction_relations[1] + 5)
         _say("Northern Watch trade completed. Reputation %d." % faction_relations[1])
     else:
-        _say("Factions: Free Settlers %d • Northern Watch %d • River Traders %d. Bring 4 wood or food to negotiate." % [faction_relations[0], faction_relations[1], faction_relations[2]])
+        var reports: Array[String] = []
+        for i in range(remote_colonies.size()):
+            var colony: Dictionary = remote_colonies[i]
+            reports.append("%s P:%d F:%d W:%d %s" % [String(colony.get("name", "Colony")), int(colony.get("population", 0)), int(colony.get("food", 0)), int(colony.get("water", 0)), String(colony.get("status", "Stable"))])
+        _say("OUTPOSTS | " + " / ".join(reports) + " | Reputation %d/%d/%d. Trade needs 4 wood or food." % [faction_relations[0], faction_relations[1], faction_relations[2]])
 
 func _toggle_vehicle() -> void:
     if vehicle_active:
@@ -2257,17 +2273,66 @@ func _update_world_events(delta: float) -> void:
     if is_instance_valid(ground_material):
         ground_material.albedo_color = tint
 
+func _ensure_remote_colonies(reset: bool = false) -> void:
+    if reset:
+        remote_colonies.clear()
+    if not remote_colonies.is_empty():
+        return
+    remote_colonies = [
+        {"name": "Free Settlers", "population": 18, "wood": 24, "food": 28, "water": 34, "morale": 72.0, "danger": 24.0, "status": "Stable"},
+        {"name": "Northern Watch", "population": 12, "wood": 38, "food": 16, "water": 22, "morale": 64.0, "danger": 42.0, "status": "Guarded"},
+        {"name": "River Traders", "population": 21, "wood": 17, "food": 32, "water": 48, "morale": 80.0, "danger": 18.0, "status": "Trading"}
+    ]
+
 func _update_factions(delta: float) -> void:
+    _ensure_remote_colonies()
+    remote_colony_tick += delta
     faction_trade_timer += delta
+    if remote_colony_tick >= 35.0:
+        remote_colony_tick = 0.0
+        for i in range(remote_colonies.size()):
+            var colony: Dictionary = remote_colonies[i]
+            var population := int(colony.get("population", 10))
+            var danger := float(colony.get("danger", 20.0))
+            var morale := float(colony.get("morale", 65.0))
+            colony["wood"] = maxi(0, int(colony.get("wood", 10)) + int(ceil(float(population) * 0.025)))
+            colony["food"] = maxi(0, int(colony.get("food", 10)) + int(floor(float(population) * 0.035)) - maxi(1, int(ceil(float(population) * 0.035))))
+            colony["water"] = maxi(0, int(colony.get("water", 10)) - maxi(1, int(ceil(float(population) * 0.025))))
+            if int(colony["food"]) <= 3 or int(colony["water"]) <= 3:
+                morale = maxf(10.0, morale - 3.0)
+                danger = minf(95.0, danger + 2.0)
+            else:
+                morale = minf(100.0, morale + 0.5)
+                danger = maxf(5.0, danger - 0.4)
+            if danger >= 75.0 and randf() < 0.12:
+                colony["population"] = maxi(3, population - 1)
+                colony["status"] = "Under attack"
+            elif int(colony["food"]) <= 3:
+                colony["status"] = "Food shortage"
+            elif int(colony["water"]) <= 3:
+                colony["status"] = "Water shortage"
+            elif danger >= 55.0:
+                colony["status"] = "Under threat"
+            else:
+                colony["status"] = "Stable"
+            colony["morale"] = morale
+            colony["danger"] = danger
+            remote_colonies[i] = colony
     if faction_trade_timer >= 120.0:
         faction_trade_timer = 0.0
-        if faction_relations[0] >= 65 and wood >= 2:
+        var partner_index := -1
+        for i in range(remote_colonies.size()):
+            if faction_relations[i] >= 60 and int(remote_colonies[i].get("food", 0)) >= 8 and int(remote_colonies[i].get("water", 0)) >= 5:
+                partner_index = i
+                break
+        if partner_index >= 0 and wood >= 2:
+            var partner: Dictionary = remote_colonies[partner_index]
             wood -= 2
             food += 2
-            _say("Free Settlers sent a supply caravan: 2 wood exchanged for 2 food.")
-        elif faction_relations[2] >= 70:
-            water += 1
-            _say("River Traders shared a water shipment after improved relations.")
+            partner["wood"] = int(partner.get("wood", 0)) + 2
+            partner["food"] = maxi(0, int(partner.get("food", 0)) - 2)
+            remote_colonies[partner_index] = partner
+            _say("%s caravan arrived: 2 wood exchanged for 2 food." % String(partner["name"]))
 
 func _trade_colony() -> void:
     var has_market := false
@@ -2317,7 +2382,10 @@ func _update_hud() -> void:
 func _refresh_hud() -> void:
     if hud:
         hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d  WATER %d  FUEL %d" % [wood, stone, food, planks, water, fuel]
-        status_label.text = "DAY %d • %s • %s • %s • TEMP %.1f°C • COLONY %d" % [day_number, region_names[region_index], season_name, active_weather_event, colony_temperature, npc_nodes.size()]
+        var outpost_population := 0
+        for colony in remote_colonies:
+            outpost_population += int(colony.get("population", 0))
+        status_label.text = "DAY %d • %s • %s • %s • TEMP %.1f°C • SETTLEMENT %d • OUTPOSTS %d" % [day_number, region_names[region_index], season_name, active_weather_event, colony_temperature, npc_nodes.size(), outpost_population]
 
 func _say(text_value: String) -> void:
     message = text_value
