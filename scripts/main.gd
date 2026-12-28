@@ -298,6 +298,14 @@ func _save_game() -> void:
         if is_instance_valid(n):
             survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0))})
     cfg.set_value("world", "survivors", survivors)
+    var resources_saved: Array[Dictionary] = []
+    for item in resource_nodes:
+        resources_saved.append({"available": bool(item.available)})
+    cfg.set_value("world", "resource_states", resources_saved)
+    var outposts_saved: Array[Dictionary] = []
+    for item in poi_nodes:
+        outposts_saved.append({"looted": bool(item.looted)})
+    cfg.set_value("world", "outpost_states", outposts_saved)
     var err: Error = cfg.save(SAVE_PATH)
     _say("Game saved." if err == OK else "Save failed: %s" % error_string(err))
 
@@ -345,6 +353,12 @@ func _load_game() -> void:
         survivor.set_meta("energy", float(data["energy"]))
         survivor.set_meta("health", float(data["health"]))
         survivor.set_meta("thirst", float(data.get("thirst", 100.0)))
+    var saved_resources: Array = cfg.get_value("world", "resource_states", [])
+    for i in range(mini(saved_resources.size(), resource_nodes.size())):
+        resource_nodes[i].available = bool(saved_resources[i].get("available", true))
+    var saved_outposts: Array = cfg.get_value("world", "outpost_states", [])
+    for i in range(mini(saved_outposts.size(), poi_nodes.size())):
+        poi_nodes[i].looted = bool(saved_outposts[i].get("looted", false))
     _update_season(true)
     _refresh_hud()
     _say("Save loaded.")
@@ -1167,6 +1181,7 @@ func _spawn_zombie() -> void:
     zombie.set_meta("ai_state", "Roaming")
     zombie.set_meta("alert", 0.0)
     zombie.set_meta("wander_target", spawn_pos + Vector3(randf_range(-10, 10), 0, randf_range(-10, 10)))
+    zombie.set_meta("attack_cooldown", randf_range(0.0, 1.0))
     add_child(zombie)
     var collision := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
@@ -1326,7 +1341,11 @@ func _update_zombies(delta: float) -> void:
                 nearest_d = d
                 nearest_npc = npc
         var player_distance := zombie.global_position.distance_to(player.global_position)
-        var sees_player := player_distance < (30.0 if _is_night() else 16.0)
+        var zombie_type := String(zombie.get_meta("zombie_type", "Walker"))
+        var detection_range := 34.0 if zombie_type == "Runner" else (12.0 if zombie_type == "Brute" else 22.0)
+        if _is_night():
+            detection_range += 8.0
+        var sees_player := player_distance < detection_range
         var sees_survivor := nearest_npc != null and nearest_d < 20.0
         if sees_player or sees_survivor:
             zombie.set_meta("ai_state", "Hunting")
@@ -1359,7 +1378,15 @@ func _update_zombies(delta: float) -> void:
                     break
             player_health = maxf(0.0, player_health - delta * float(zombie.get_meta("damage", 7.0)) * (1.0 - defense))
         elif nearest_npc and nearest_d < 1.8:
-            nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - delta * 5.0))
+            var hit_timer := maxf(0.0, float(zombie.get_meta("attack_cooldown", 0.0)) - delta)
+            zombie.set_meta("attack_cooldown", hit_timer)
+            if hit_timer <= 0.0:
+                nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - float(zombie.get_meta("damage", 5.0))))
+                zombie.set_meta("attack_cooldown", 1.25)
+                if float(nearest_npc.get_meta("health")) <= 0.0:
+                    _say(String(nearest_npc.name) + " has fallen. Protect your colony.")
+                    npc_nodes.erase(nearest_npc)
+                    nearest_npc.queue_free()
 
         var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (5.2 if moving else 1.8)
         zombie.set_meta("anim_time", anim_time)
