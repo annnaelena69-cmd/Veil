@@ -1768,7 +1768,7 @@ func _update_survivors(delta: float) -> void:
         # Survivors visibly enter their assigned shelter when they reach home to sleep
         # or take cover. They reappear automatically when their schedule changes.
         var has_home := String(npc.get_meta("home", "Homeless")) != "Homeless"
-        var home_distance := npc.global_position.distance_to(assigned_home)
+        var home_distance: float = npc.global_position.distance_to(assigned_home)
         var sheltered_activity := current_activity in ["Sleeping", "Sheltering", "Early Shelter"]
         npc.visible = not (has_home and sheltered_activity and home_distance <= 2.2)
         var activity_animation := "walk" if is_moving else "idle"
