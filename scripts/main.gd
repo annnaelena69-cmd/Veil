@@ -88,6 +88,216 @@ func _process(delta: float) -> void:
     _update_build_preview()
     _refresh_hud()
 
+
+func _make_main_menu() -> void:
+    menu_layer = CanvasLayer.new()
+    menu_layer.layer = 20
+    add_child(menu_layer)
+    var shade := ColorRect.new()
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.color = Color(0.015, 0.025, 0.02, 0.94)
+    menu_layer.add_child(shade)
+    var title := Label.new()
+    title.text = "VEIL"
+    title.position = Vector2(40, 90)
+    title.add_theme_font_size_override("font_size", 58)
+    title.add_theme_color_override("font_color", Color("#e6e4d4"))
+    menu_layer.add_child(title)
+    var subtitle := Label.new()
+    subtitle.text = "SURVIVAL • SETTLEMENT • FOUR SEASONS"
+    subtitle.position = Vector2(44, 158)
+    subtitle.add_theme_font_size_override("font_size", 15)
+    subtitle.add_theme_color_override("font_color", Color("#aab79e"))
+    menu_layer.add_child(subtitle)
+    _menu_button(menu_layer, "NEW GAME", 235, _new_game)
+    _menu_button(menu_layer, "CONTINUE", 295, _continue_game)
+    _menu_button(menu_layer, "SETTINGS", 355, _open_settings)
+    _menu_button(menu_layer, "QUIT", 415, _quit_game)
+
+func _menu_button(parent: Node, caption: String, y: float, action: Callable) -> void:
+    var b := Button.new()
+    b.text = caption
+    b.position = Vector2(42, y)
+    b.size = Vector2(260, 48)
+    b.add_theme_font_size_override("font_size", 18)
+    b.pressed.connect(action)
+    parent.add_child(b)
+
+func _new_game() -> void:
+    wood = 12
+    stone = 8
+    food = 8
+    planks = 0
+    player_health = 100.0
+    player_hunger = 100.0
+    day_number = 1
+    day_clock = 75.0
+    for n in built_nodes:
+        if is_instance_valid(n): n.queue_free()
+    built_nodes.clear()
+    for n in npc_nodes:
+        if is_instance_valid(n): n.queue_free()
+    npc_nodes.clear()
+    for n in zombie_nodes:
+        if is_instance_valid(n): n.queue_free()
+    zombie_nodes.clear()
+    player.position = Vector3(0, 1.0, 0)
+    _make_survivors()
+    game_started = true
+    menu_layer.hide()
+    _update_season(true)
+    _say("New settlement started. Prepare before winter.")
+    _refresh_hud()
+
+func _continue_game() -> void:
+    if not FileAccess.file_exists(SAVE_PATH):
+        _say("No save found. Start a new game.")
+        return
+    _load_game()
+    game_started = true
+    menu_layer.hide()
+
+func _show_main_menu() -> void:
+    game_started = false
+    menu_layer.show()
+
+func _open_settings() -> void:
+    if is_instance_valid(settings_panel):
+        settings_panel.queue_free()
+    settings_panel = Control.new()
+    settings_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu_layer.add_child(settings_panel)
+    var bg := ColorRect.new()
+    bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    bg.color = Color(0.02, 0.03, 0.025, 0.98)
+    settings_panel.add_child(bg)
+    var heading := Label.new()
+    heading.text = "GAME SETTINGS"
+    heading.position = Vector2(28, 65)
+    heading.add_theme_font_size_override("font_size", 28)
+    settings_panel.add_child(heading)
+    _menu_button(settings_panel, "FPS LIMIT: %d" % fps_limit, 145, _cycle_fps)
+    _menu_button(settings_panel, "GRAPHICS: " + ("HIGH" if graphics_quality == 1 else "LOW"), 205, _cycle_graphics)
+    _menu_button(settings_panel, "BACK", 285, func(): settings_panel.queue_free())
+
+func _cycle_fps() -> void:
+    var choices := [30, 45, 60, 90, 120]
+    var idx: int = choices.find(fps_limit)
+    fps_limit = choices[(idx + 1) % choices.size()]
+    Engine.max_fps = fps_limit
+    _open_settings()
+
+func _cycle_graphics() -> void:
+    graphics_quality = 1 - graphics_quality
+    get_viewport().scaling_3d_scale = 1.0 if graphics_quality == 1 else 0.75
+    sun.shadow_enabled = graphics_quality == 1
+    _open_settings()
+
+func _quit_game() -> void:
+    get_tree().quit()
+
+func _save_game() -> void:
+    var cfg := ConfigFile.new()
+    cfg.set_value("world", "wood", wood)
+    cfg.set_value("world", "stone", stone)
+    cfg.set_value("world", "food", food)
+    cfg.set_value("world", "planks", planks)
+    cfg.set_value("world", "day", day_number)
+    cfg.set_value("world", "clock", day_clock)
+    cfg.set_value("player", "position", player.global_position)
+    cfg.set_value("player", "health", player_health)
+    cfg.set_value("player", "hunger", player_hunger)
+    var structures: Array[Dictionary] = []
+    for n in built_nodes:
+        if is_instance_valid(n):
+            structures.append({"kind": String(n.get_meta("kind", "House")), "position": n.position, "rotation": n.rotation.y})
+    cfg.set_value("world", "structures", structures)
+    var survivors: Array[Dictionary] = []
+    for n in npc_nodes:
+        if is_instance_valid(n):
+            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health"))})
+    cfg.set_value("world", "survivors", survivors)
+    var err: Error = cfg.save(SAVE_PATH)
+    _say("Game saved." if err == OK else "Save failed: %s" % error_string(err))
+
+func _load_game() -> void:
+    var cfg := ConfigFile.new()
+    if cfg.load(SAVE_PATH) != OK:
+        _say("Save file could not be loaded.")
+        return
+    wood = int(cfg.get_value("world", "wood", 12))
+    stone = int(cfg.get_value("world", "stone", 8))
+    food = int(cfg.get_value("world", "food", 8))
+    planks = int(cfg.get_value("world", "planks", 0))
+    day_number = int(cfg.get_value("world", "day", 1))
+    day_clock = float(cfg.get_value("world", "clock", 75.0))
+    player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
+    player_health = float(cfg.get_value("player", "health", 100.0))
+    player_hunger = float(cfg.get_value("player", "hunger", 100.0))
+    for n in built_nodes:
+        if is_instance_valid(n): n.queue_free()
+    built_nodes.clear()
+    for data in cfg.get_value("world", "structures", []):
+        var root := Node3D.new()
+        root.position = data["position"]
+        root.rotation.y = float(data["rotation"])
+        add_child(root)
+        _build_structure_mesh(root, String(data["kind"]), false)
+        root.set_meta("kind", String(data["kind"]))
+        built_nodes.append(root)
+    for n in npc_nodes:
+        if is_instance_valid(n): n.queue_free()
+    npc_nodes.clear()
+    for data in cfg.get_value("world", "survivors", []):
+        _spawn_survivor(String(data["name"]), String(data["role"]), data["position"], Color("#8b9d78"))
+        var survivor: CharacterBody3D = npc_nodes.back()
+        survivor.set_meta("hunger", float(data["hunger"]))
+        survivor.set_meta("energy", float(data["energy"]))
+        survivor.set_meta("health", float(data["health"]))
+    _update_season(true)
+    _refresh_hud()
+    _say("Save loaded.")
+
+func _update_season(force: bool = false) -> void:
+    var new_index := int(floor(float(maxi(0, day_number - 1)) / 3.0)) % 4
+    if force or new_index != season_index:
+        season_index = new_index
+        season_name = ["Spring", "Summer", "Autumn", "Winter"][season_index]
+        if is_instance_valid(ground_material):
+            var colors := [Color("#526d4a"), Color("#667747"), Color("#8b6948"), Color("#c4d0d4")]
+            ground_material.albedo_color = colors[season_index]
+        if season_index == 3:
+            _say("WINTER: cold weather. Keep food and shelter ready.")
+        elif season_index == 2:
+            _say("AUTUMN: prepare supplies for winter.")
+        elif season_index == 0:
+            _say("SPRING: the valley is thawing.")
+        else:
+            _say("SUMMER: longer gathering season.")
+
+func _update_seasonal_effects(delta: float) -> void:
+    _update_season()
+    if season_index == 3:
+        player_hunger = maxf(0.0, player_hunger - delta * 0.05)
+        if snow_nodes.size() < 24:
+            var flake := MeshInstance3D.new()
+            var mesh := SphereMesh.new()
+            mesh.radius = 0.045
+            flake.mesh = mesh
+            flake.material_override = _mat(Color("#e8f2f5"))
+            flake.position = player.global_position + Vector3(randf_range(-16, 16), randf_range(7, 18), randf_range(-16, 16))
+            add_child(flake)
+            snow_nodes.append(flake)
+    for flake in snow_nodes.duplicate():
+        if not is_instance_valid(flake):
+            snow_nodes.erase(flake)
+            continue
+        flake.position.y -= delta * 2.2
+        flake.position.x += delta * 0.25
+        if flake.position.y < 0.0 or season_index != 3:
+            flake.queue_free()
+            snow_nodes.erase(flake)
+
 func _make_environment() -> void:
     var world_env := WorldEnvironment.new()
     var env := Environment.new()
