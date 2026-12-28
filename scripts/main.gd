@@ -7,7 +7,9 @@ const WORLD_RADIUS := 115.0
 const MOVE_SPEED := 6.0
 const DAY_LENGTH := 240.0
 const MAX_ZOMBIES := 10
-const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower"]
+const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower", "Well", "Clinic", "Barracks", "Greenhouse", "Gate", "Wall", "Kitchen", "RadioTower"]
+const ZOMBIE_TYPES := ["Walker", "Runner", "Brute", "Frostbitten"]
+const SAVE_PATH := "user://veil_save.cfg"
 
 var player: CharacterBody3D
 var camera: Camera3D
@@ -43,19 +45,33 @@ var day_number := 1
 var night_was_active := false
 var builder_progress := 0
 var farm_timer := 0.0
+var game_started := false
+var menu_layer: CanvasLayer
+var settings_panel: Control
+var ground_material: StandardMaterial3D
+var season_index := 0
+var season_name := "Spring"
+var fps_limit := 60
+var graphics_quality := 1
+var snow_nodes: Array[MeshInstance3D] = []
 
 func _ready() -> void:
     randomize()
+    Engine.max_fps = fps_limit
     _make_environment()
     _make_world()
     _make_player()
     _make_survivors()
     _make_points_of_interest()
     _make_hud()
+    _make_main_menu()
+    _update_season(true)
     _refresh_hud()
     print("VEIL_RUNTIME_READY: main scene initialized")
 
 func _process(delta: float) -> void:
+    if not game_started:
+        return
     _move_player(delta)
     _follow_camera()
     _update_survivors(delta)
@@ -63,6 +79,7 @@ func _process(delta: float) -> void:
     _update_survival(delta)
     _update_farms(delta)
     _update_day_night(delta)
+    _update_seasonal_effects(delta)
     gather_cooldown = maxf(0.0, gather_cooldown - delta)
     attack_cooldown = maxf(0.0, attack_cooldown - delta)
     message_left = maxf(0.0, message_left - delta)
@@ -97,7 +114,8 @@ func _make_world() -> void:
     plane.size = Vector2(WORLD_RADIUS * 2.0, WORLD_RADIUS * 2.0)
     ground_mesh.mesh = plane
     ground_mesh.position.y = -0.14
-    ground_mesh.material_override = _mat(Color("#526d4a"))
+    ground_material = _mat(Color("#526d4a"))
+    ground_mesh.material_override = ground_material
     ground_body.add_child(ground_mesh)
     var floor_shape := CollisionShape3D.new()
     var floor_box := BoxShape3D.new()
@@ -346,6 +364,8 @@ func _make_hud() -> void:
     _add_button(layer, "SCAVENGE", Vector2(-174, 88), Vector2(158, 48), _scavenge)
     _add_button(layer, "JOB", Vector2(-174, 142), Vector2(158, 48), _cycle_job)
     _add_button(layer, "RECRUIT", Vector2(-174, 196), Vector2(158, 48), _recruit_survivor)
+    _add_button(layer, "SAVE", Vector2(-174, 250), Vector2(158, 48), _save_game)
+    _add_button(layer, "MENU", Vector2(-174, 304), Vector2(158, 48), _show_main_menu)
 
 func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_size: Vector2, action: Callable) -> void:
     var b := Button.new()
@@ -474,11 +494,12 @@ func _update_zombies(delta: float) -> void:
             target_pos = nearest_npc.global_position
         var delta_pos: Vector3 = target_pos - zombie.global_position
         if delta_pos.length() > 1.15:
-            zombie.velocity.x = delta_pos.normalized().x * 1.65
-            zombie.velocity.z = delta_pos.normalized().z * 1.65
+            var zombie_speed: float = float(zombie.get_meta("move_speed", 1.65))
+            zombie.velocity.x = delta_pos.normalized().x * zombie_speed
+            zombie.velocity.z = delta_pos.normalized().z * zombie_speed
             zombie.move_and_slide()
         elif zombie.global_position.distance_to(player.global_position) < 1.8:
-            player_health = maxf(0.0, player_health - delta * 7.0)
+            player_health = maxf(0.0, player_health - delta * float(zombie.get_meta("damage", 7.0)))
         elif nearest_npc and nearest_d < 1.8:
             nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - delta * 5.0))
         if zombie.global_position.distance_to(player.global_position) > 175.0:
@@ -491,8 +512,13 @@ func _spawn_zombie() -> void:
     spawn_pos.x = clampf(spawn_pos.x, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
     spawn_pos.z = clampf(spawn_pos.z, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
     var zombie := CharacterBody3D.new()
-    zombie.name = "Wanderer"
+    var type_index := randi_range(0, ZOMBIE_TYPES.size() - 1)
+    var zombie_type: String = ZOMBIE_TYPES[type_index]
+    zombie.name = zombie_type
     zombie.position = Vector3(spawn_pos.x, 0.95, spawn_pos.z)
+    zombie.set_meta("zombie_type", zombie_type)
+    zombie.set_meta("move_speed", [1.5, 2.8, 0.85, 1.9][type_index])
+    zombie.set_meta("damage", [5.0, 3.0, 11.0, 7.0][type_index])
     add_child(zombie)
     var collision := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
@@ -505,7 +531,8 @@ func _spawn_zombie() -> void:
     mesh.radius = 0.43
     mesh.height = 1.8
     model.mesh = mesh
-    model.material_override = _mat(Color("#71806a"))
+    var zombie_colors := [Color("#71806a"), Color("#b7a45d"), Color("#554b48"), Color("#8abbd0")]
+    model.material_override = _mat(zombie_colors[type_index])
     zombie.add_child(model)
     zombie_nodes.append(zombie)
     _say("Something is moving in the dark...")
@@ -606,6 +633,14 @@ func _build_cost(kind: String) -> Vector3i:
         "Workshop": return Vector3i(6, 3, 2)
         "Farm": return Vector3i(4, 1, 0)
         "Watchtower": return Vector3i(5, 5, 1)
+        "Well": return Vector3i(5, 3, 0)
+        "Clinic": return Vector3i(8, 5, 2)
+        "Barracks": return Vector3i(10, 4, 2)
+        "Greenhouse": return Vector3i(7, 3, 2)
+        "Gate": return Vector3i(4, 2, 0)
+        "Wall": return Vector3i(4, 2, 0)
+        "Kitchen": return Vector3i(6, 2, 1)
+        "RadioTower": return Vector3i(8, 6, 3)
     return Vector3i(0, 0, 0)
 
 func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
@@ -639,6 +674,19 @@ func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
             _box(root, Vector3(0, 1.8, 0), Vector3(0.35, 3.6, 0.35), wood_color)
             _box(root, Vector3(0, 3.3, 0), Vector3(2.2, 0.25, 2.2), roof_color)
             _box(root, Vector3(0, 4.0, 0), Vector3(2.5, 0.25, 2.5), wood_color)
+        "Well":
+            _box(root, Vector3(0, 0.5, 0), Vector3(1.8, 1.0, 1.8), wood_color)
+            _box(root, Vector3(0, 1.6, 0), Vector3(2.2, 0.15, 0.15), roof_color)
+        "Clinic", "Barracks", "Greenhouse", "Kitchen":
+            _box(root, Vector3(0, 1.0, 0), Vector3(4.0, 2.0, 3.6), wood_color)
+            _box(root, Vector3(0, 2.15, 0), Vector3(4.3, 0.3, 3.9), roof_color)
+        "Gate", "Wall":
+            _box(root, Vector3(0, 1.1, 0), Vector3(4.0, 2.2, 0.35), wood_color)
+        "RadioTower":
+            _box(root, Vector3(0, 2.4, 0), Vector3(0.2, 4.8, 0.2), roof_color)
+            _box(root, Vector3(0, 4.8, 0), Vector3(2.4, 0.15, 0.15), wood_color)
+        _:
+            _box(root, Vector3(0, 0.8, 0), Vector3(3.0, 1.6, 3.0), wood_color)
 
 func _gather() -> void:
     if gather_cooldown > 0.0:
@@ -748,7 +796,7 @@ func _update_hud() -> void:
 func _refresh_hud() -> void:
     if hud:
         hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d" % [wood, stone, food, planks]
-        status_label.text = "DAY %d  •  %s  •  HP %d%%  HUNGER %d%%  •  SURVIVORS %d  ZOMBIES %d" % [day_number, "NIGHT" if _is_night() else "DAYLIGHT", int(player_health), int(player_hunger), npc_nodes.size(), zombie_nodes.size()]
+        status_label.text = "DAY %d • %s • %s • HP %d%% • HUNGER %d%% • SURVIVORS %d • ZOMBIES %d" % [day_number, season_name, "NIGHT" if _is_night() else "DAY", int(player_health), int(player_hunger), npc_nodes.size(), zombie_nodes.size()]
 
 func _say(text_value: String) -> void:
     message = text_value
