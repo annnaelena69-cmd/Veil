@@ -23,6 +23,19 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Install bundled CC0 character and animation assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f VEIL-CC0-Character-Assets.zip ]; then
+            unzip -o VEIL-CC0-Character-Assets.zip -d .
+            test -s assets/characters/UAL2_Standard.glb
+            test -s assets/characters/base/Superhero_Female_FullBody.gltf
+            echo "Licensed CC0 character assets installed."
+          else
+            echo "::warning::VEIL-CC0-Character-Assets.zip is not in the repository yet; procedural fallback will be used."
+          fi
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
