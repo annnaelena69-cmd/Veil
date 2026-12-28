@@ -3,6 +3,10 @@
 Place licensed, optimized rigged GLB files here using these names:
 
 - survivor.glb — survivor rig.
+- zombie_walker.glb — standard infected rig.
+- zombie_runner.glb — fast infected rig.
+- zombie_brute.glb — heavy infected rig.
+- zombie_frost.glb — cold-region infected rig.
 - zombie_walker.glb — standard infected.
 - zombie_runner.glb — fast infected.
 - zombie_brute.glb — heavy infected.
