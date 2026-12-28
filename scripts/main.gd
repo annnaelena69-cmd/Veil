@@ -7,7 +7,7 @@ const WORLD_RADIUS := 115.0
 const MOVE_SPEED := 6.0
 const DAY_LENGTH := 240.0
 const MAX_ZOMBIES := 10
-const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower", "Well", "Clinic", "Barracks", "Greenhouse", "Gate", "Wall", "Kitchen", "RadioTower"]
+const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower", "Well", "Clinic", "Barracks", "Greenhouse", "Gate", "Wall", "Kitchen", "RadioTower", "WaterTank", "Armory", "LumberMill", "AnimalPen"]
 const ZOMBIE_TYPES := ["Walker", "Runner", "Brute", "Frostbitten"]
 const SAVE_PATH := "user://veil_save.cfg"
 
@@ -204,6 +204,7 @@ func _save_game() -> void:
     cfg.set_value("world", "planks", planks)
     cfg.set_value("world", "day", day_number)
     cfg.set_value("world", "clock", day_clock)
+    cfg.set_value("world", "season", season_index)
     cfg.set_value("player", "position", player.global_position)
     cfg.set_value("player", "health", player_health)
     cfg.set_value("player", "hunger", player_hunger)
@@ -231,6 +232,7 @@ func _load_game() -> void:
     planks = int(cfg.get_value("world", "planks", 0))
     day_number = int(cfg.get_value("world", "day", 1))
     day_clock = float(cfg.get_value("world", "clock", 75.0))
+    season_index = int(cfg.get_value("world", "season", 0))
     player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
     player_health = float(cfg.get_value("player", "health", 100.0))
     player_hunger = float(cfg.get_value("player", "hunger", 100.0))
@@ -661,9 +663,20 @@ func _update_farms(delta: float) -> void:
     farm_timer += delta
     if farm_timer >= 35.0:
         farm_timer = 0.0
+        var farm_count := 0
+        var greenhouse_count := 0
+        var animal_pen_count := 0
+        var mill_count := 0
         for structure in built_nodes:
-            if structure.has_meta("kind") and String(structure.get_meta("kind")) == "Farm":
-                food += 2
+            var kind := String(structure.get_meta("kind", ""))
+            if kind == "Farm": farm_count += 1
+            elif kind == "Greenhouse": greenhouse_count += 1
+            elif kind == "AnimalPen": animal_pen_count += 1
+            elif kind == "LumberMill": mill_count += 1
+        food += farm_count * (1 if season_index == 3 else 2)
+        food += greenhouse_count * 2
+        food += animal_pen_count
+        wood += mill_count
 
 func _survivor_work_target(role: String) -> Vector3:
     match role:
@@ -710,7 +723,12 @@ func _update_zombies(delta: float) -> void:
             zombie.velocity.z = delta_pos.normalized().z * zombie_speed
             zombie.move_and_slide()
         elif zombie.global_position.distance_to(player.global_position) < 1.8:
-            player_health = maxf(0.0, player_health - delta * float(zombie.get_meta("damage", 7.0)))
+            var defense := 0.0
+            for structure in built_nodes:
+                if String(structure.get_meta("kind", "")) == "Watchtower" and structure.global_position.distance_to(zombie.global_position) < 16.0:
+                    defense = 0.45
+                    break
+            player_health = maxf(0.0, player_health - delta * float(zombie.get_meta("damage", 7.0)) * (1.0 - defense))
         elif nearest_npc and nearest_d < 1.8:
             nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - delta * 5.0))
         if zombie.global_position.distance_to(player.global_position) > 175.0:
@@ -751,7 +769,12 @@ func _spawn_zombie() -> void:
     _say("Something is moving in the dark...")
 
 func _update_survival(delta: float) -> void:
-    player_hunger = maxf(0.0, player_hunger - delta * 0.16)
+    var kitchen_bonus := 0.0
+    for structure in built_nodes:
+        if String(structure.get_meta("kind", "")) == "Kitchen":
+            kitchen_bonus = 0.045
+            break
+    player_hunger = maxf(0.0, player_hunger - delta * (0.16 - kitchen_bonus))
     if player_hunger <= 0.0:
         player_health = maxf(0.0, player_health - delta * 2.0)
     if player_health <= 0.0:
@@ -854,6 +877,10 @@ func _build_cost(kind: String) -> Vector3i:
         "Wall": return Vector3i(4, 2, 0)
         "Kitchen": return Vector3i(6, 2, 1)
         "RadioTower": return Vector3i(8, 6, 3)
+        "WaterTank": return Vector3i(5, 4, 1)
+        "Armory": return Vector3i(9, 6, 3)
+        "LumberMill": return Vector3i(7, 4, 2)
+        "AnimalPen": return Vector3i(6, 2, 1)
     return Vector3i(0, 0, 0)
 
 func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
@@ -898,6 +925,21 @@ func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
         "RadioTower":
             _box(root, Vector3(0, 2.4, 0), Vector3(0.2, 4.8, 0.2), roof_color)
             _box(root, Vector3(0, 4.8, 0), Vector3(2.4, 0.15, 0.15), wood_color)
+        "WaterTank":
+            _box(root, Vector3(0, 1.7, 0), Vector3(2.2, 3.4, 2.2), _alpha_color("#657e91", 0.65 if ghost else 1.0))
+            _box(root, Vector3(0, 3.5, 0), Vector3(2.5, 0.2, 2.5), roof_color)
+        "Armory":
+            _box(root, Vector3(0, 1.0, 0), Vector3(4.0, 2.0, 3.4), _alpha_color("#6b6258", 0.6 if ghost else 1.0))
+            _box(root, Vector3(0, 2.2, 0), Vector3(4.3, 0.3, 3.7), roof_color)
+        "LumberMill":
+            _box(root, Vector3(0, 0.8, 0), Vector3(4.2, 1.6, 3.2), wood_color)
+            _box(root, Vector3(0, 1.8, 0), Vector3(4.5, 0.2, 3.5), roof_color)
+            _box(root, Vector3(0, 0.5, 2.0), Vector3(2.2, 0.7, 0.25), roof_color)
+        "AnimalPen":
+            for x in [-1.8, 1.8]:
+                _box(root, Vector3(x, 0.65, 0), Vector3(0.18, 1.3, 3.6), wood_color)
+            for z in [-1.8, 1.8]:
+                _box(root, Vector3(0, 0.65, z), Vector3(3.6, 1.3, 0.18), wood_color)
         _:
             _box(root, Vector3(0, 0.8, 0), Vector3(3.0, 1.6, 3.0), wood_color)
 
