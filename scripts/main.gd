@@ -7,7 +7,7 @@ const WORLD_RADIUS := 115.0
 const MOVE_SPEED := 6.0
 const DAY_LENGTH := 240.0
 const MAX_ZOMBIES := 10
-const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower", "Well", "Clinic", "Barracks", "Greenhouse", "Gate", "Wall", "Kitchen", "RadioTower", "WaterTank", "Armory", "LumberMill", "AnimalPen"]
+const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower", "Well", "Clinic", "Barracks", "Greenhouse", "Gate", "Wall", "Kitchen", "RadioTower", "WaterTank", "Armory", "LumberMill", "AnimalPen", "Generator", "WaterPurifier", "Garage", "Hospital", "Market", "SnowShelter", "SolarArray", "Barricade"]
 const ZOMBIE_TYPES := ["Walker", "Runner", "Brute", "Frostbitten"]
 const SAVE_PATH := "user://veil_save.cfg"
 
@@ -54,6 +54,8 @@ var season_name := "Spring"
 var fps_limit := 60
 var graphics_quality := 1
 var snow_nodes: Array[MeshInstance3D] = []
+var seasonal_visual_root: Node3D
+var season_visuals_built := false
 
 func _ready() -> void:
     randomize()
@@ -261,23 +263,73 @@ func _load_game() -> void:
     _refresh_hud()
     _say("Save loaded.")
 
+
 func _update_season(force: bool = false) -> void:
     var new_index := int(floor(float(maxi(0, day_number - 1)) / 3.0)) % 4
     if force or new_index != season_index:
         season_index = new_index
         season_name = ["Spring", "Summer", "Autumn", "Winter"][season_index]
         if is_instance_valid(ground_material):
-            var colors := [Color("#526d4a"), Color("#667747"), Color("#8b6948"), Color("#c4d0d4")]
+            var colors := [Color("#648653"), Color("#78904d"), Color("#98734e"), Color("#c7d3dc")]
             ground_material.albedo_color = colors[season_index]
+        if is_instance_valid(sun):
+            var light_colors := [Color("#fff1d6"), Color("#fff0cf"), Color("#f3c99c"), Color("#b9d7f0")]
+            sun.light_color = light_colors[season_index]
+            sun.light_energy = [1.25, 1.42, 1.05, 0.72][season_index]
+        _rebuild_seasonal_world()
         if season_index == 3:
-            _say("WINTER: cold weather. Keep food and shelter ready.")
+            _say("WINTER: snowfall, frozen ground and cold nights. Build a heated shelter.")
         elif season_index == 2:
-            _say("AUTUMN: prepare supplies for winter.")
+            _say("AUTUMN: golden leaves are falling. Store food before winter.")
         elif season_index == 0:
-            _say("SPRING: the valley is thawing.")
+            _say("SPRING: wildflowers bloom and the valley turns green.")
         else:
-            _say("SUMMER: longer gathering season.")
+            _say("SUMMER: bright days and warm evenings. Protect your food and water.")
 
+func _rebuild_seasonal_world() -> void:
+    if not is_instance_valid(seasonal_visual_root):
+        seasonal_visual_root = Node3D.new()
+        seasonal_visual_root.name = "SeasonalWorldDetails"
+        add_child(seasonal_visual_root)
+    for child in seasonal_visual_root.get_children():
+        child.queue_free()
+    var patch_count := 115 if season_index == 3 else 72
+    for i in range(patch_count):
+        var patch := MeshInstance3D.new()
+        var mesh := SphereMesh.new()
+        mesh.radius = randf_range(0.45, 1.8)
+        mesh.height = 0.12 if season_index == 3 else 0.08
+        patch.mesh = mesh
+        patch.position = Vector3(randf_range(-WORLD_RADIUS + 8.0, WORLD_RADIUS - 8.0), -0.035, randf_range(-WORLD_RADIUS + 8.0, WORLD_RADIUS - 8.0))
+        patch.scale = Vector3(randf_range(1.2, 2.8), 0.22, randf_range(1.0, 2.4))
+        var colors := [Color("#91b86a"), Color("#b1a34f"), Color("#bd854a"), Color("#e5edf2")]
+        var mat := _mat(colors[season_index])
+        mat.roughness = 1.0
+        patch.material_override = mat
+        seasonal_visual_root.add_child(patch)
+    if season_index == 0 or season_index == 2:
+        for i in range(95):
+            var flower := MeshInstance3D.new()
+            var flower_mesh := SphereMesh.new()
+            flower_mesh.radius = 0.11 if season_index == 0 else 0.14
+            flower.mesh = flower_mesh
+            flower.position = Vector3(randf_range(-WORLD_RADIUS + 6.0, WORLD_RADIUS - 6.0), 0.08, randf_range(-WORLD_RADIUS + 6.0, WORLD_RADIUS - 6.0))
+            var flower_colors := [Color("#f2d98b"), Color("#d8a1a0"), Color("#f2eee0"), Color("#c77b45")]
+            flower.material_override = _mat(flower_colors[randi_range(0, flower_colors.size() - 1)] if season_index == 0 else Color("#bd8248"))
+            seasonal_visual_root.add_child(flower)
+    if season_index == 3:
+        # Snow caps and icy highlights make winter visible on trees and settlement props.
+        for tree in get_tree().get_nodes_in_group("veil_trees"):
+            if not is_instance_valid(tree):
+                continue
+            var cap := MeshInstance3D.new()
+            var cap_mesh := SphereMesh.new()
+            cap_mesh.radius = 0.9
+            cap.mesh = cap_mesh
+            cap.position = Vector3(0, 4.0, 0)
+            cap.scale = Vector3(1.0, 0.38, 1.0)
+            cap.material_override = _mat(Color("#e8f1f5"))
+            tree.add_child(cap)
 func _update_seasonal_effects(delta: float) -> void:
     _update_season()
     if season_index == 3:
@@ -369,6 +421,7 @@ func _make_tree(pos: Vector3, s: float) -> void:
     var root := Node3D.new()
     root.position = pos
     root.scale = Vector3.ONE * s
+    root.add_to_group("veil_trees")
     add_child(root)
 
     var trunk := MeshInstance3D.new()
@@ -1126,6 +1179,14 @@ func _build_cost(kind: String) -> Vector3i:
         "Armory": return Vector3i(9, 6, 3)
         "LumberMill": return Vector3i(7, 4, 2)
         "AnimalPen": return Vector3i(6, 2, 1)
+        "Generator": return Vector3i(8, 5, 2)
+        "WaterPurifier": return Vector3i(6, 4, 2)
+        "Garage": return Vector3i(10, 5, 3)
+        "Hospital": return Vector3i(14, 8, 4)
+        "Market": return Vector3i(9, 4, 2)
+        "SnowShelter": return Vector3i(8, 4, 2)
+        "SolarArray": return Vector3i(7, 2, 3)
+        "Barricade": return Vector3i(3, 2, 0)
     return Vector3i(0, 0, 0)
 
 func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
@@ -1185,6 +1246,42 @@ func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
                 _box(root, Vector3(x, 0.65, 0), Vector3(0.18, 1.3, 3.6), wood_color)
             for z in [-1.8, 1.8]:
                 _box(root, Vector3(0, 0.65, z), Vector3(3.6, 1.3, 0.18), wood_color)
+        "Generator":
+            _box(root, Vector3(0, 0.75, 0), Vector3(2.5, 1.5, 1.8), _alpha_color("#4d5556", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 1.55, 0), Vector3(2.7, 0.12, 2.0), roof_color)
+            _box(root, Vector3(0.7, 1.0, -0.95), Vector3(0.45, 0.65, 0.12), _alpha_color("#e4b34e", 0.55 if ghost else 1.0))
+        "WaterPurifier":
+            _box(root, Vector3(0, 0.9, 0), Vector3(2.2, 1.8, 2.2), _alpha_color("#668a9a", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 1.9, 0), Vector3(2.5, 0.18, 2.5), roof_color)
+            _box(root, Vector3(0, 2.35, 0), Vector3(0.35, 0.8, 0.35), _alpha_color("#b8d9df", 0.55 if ghost else 1.0))
+        "Garage":
+            _box(root, Vector3(0, 1.0, 0), Vector3(5.0, 2.0, 4.2), _alpha_color("#59636a", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 2.1, 0), Vector3(5.3, 0.25, 4.5), roof_color)
+            _box(root, Vector3(0, 0.9, -2.13), Vector3(3.4, 1.7, 0.12), dark if not ghost else _alpha_color("#242824", 0.4))
+        "Hospital":
+            _box(root, Vector3(0, 1.1, 0), Vector3(5.2, 2.2, 4.4), _alpha_color("#c7c9bd", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 2.3, 0), Vector3(5.5, 0.25, 4.7), roof_color)
+            _box(root, Vector3(0, 2.9, -2.25), Vector3(1.0, 0.22, 0.12), _alpha_color("#b84a45", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 2.9, -2.25), Vector3(0.22, 0.8, 0.12), _alpha_color("#b84a45", 0.55 if ghost else 1.0))
+        "Market":
+            _box(root, Vector3(0, 0.9, 0), Vector3(4.6, 1.8, 3.5), wood_color)
+            _box(root, Vector3(0, 1.9, 0), Vector3(4.9, 0.18, 3.8), _alpha_color("#a75b45", 0.55 if ghost else 1.0))
+            for x in [-1.4, 0.0, 1.4]:
+                _box(root, Vector3(x, 0.8, -1.85), Vector3(0.08, 1.5, 0.08), roof_color)
+        "SnowShelter":
+            _box(root, Vector3(0, 0.8, 0), Vector3(3.4, 1.6, 3.0), _alpha_color("#8b765d", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 1.7, 0), Vector3(3.8, 0.2, 3.4), _alpha_color("#e1e8eb", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 0.5, -1.55), Vector3(0.8, 1.0, 0.08), dark if not ghost else _alpha_color("#242824", 0.4))
+        "SolarArray":
+            for x in [-0.8, 0.8]:
+                _box(root, Vector3(x, 0.8, 0), Vector3(0.12, 1.6, 0.12), roof_color)
+            _box(root, Vector3(0, 1.7, 0), Vector3(3.4, 0.12, 2.2), _alpha_color("#34556c", 0.6 if ghost else 1.0))
+            for x in [-1.0, 0.0, 1.0]:
+                _box(root, Vector3(x, 1.78, 0), Vector3(0.04, 0.02, 2.0), _alpha_color("#9bbdca", 0.55 if ghost else 1.0))
+        "Barricade":
+            for x in [-1.4, -0.45, 0.45, 1.4]:
+                _box(root, Vector3(x, 0.7, 0), Vector3(0.24, 1.4, 0.35), wood_color)
+            _box(root, Vector3(0, 0.65, 0), Vector3(3.2, 0.22, 0.4), roof_color)
         _:
             _box(root, Vector3(0, 0.8, 0), Vector3(3.0, 1.6, 3.0), wood_color)
 
