@@ -249,7 +249,8 @@ func _load_game() -> void:
         if is_instance_valid(n): n.queue_free()
     npc_nodes.clear()
     for data in cfg.get_value("world", "survivors", []):
-        _spawn_survivor(String(data["name"]), String(data["role"]), data["position"], Color("#8b9d78"))
+        var saved_position: Vector3 = data["position"]
+        _spawn_survivor(String(data["name"]), String(data["role"]), saved_position, Color("#8b9d78"))
         var survivor: CharacterBody3D = npc_nodes.back()
         survivor.set_meta("hunger", float(data["hunger"]))
         survivor.set_meta("energy", float(data["energy"]))
@@ -723,6 +724,8 @@ func _spawn_zombie() -> void:
     spawn_pos.z = clampf(spawn_pos.z, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
     var zombie := CharacterBody3D.new()
     var type_index := randi_range(0, ZOMBIE_TYPES.size() - 1)
+    if season_index != 3:
+        type_index = randi_range(0, 2)
     var zombie_type: String = ZOMBIE_TYPES[type_index]
     zombie.name = zombie_type
     zombie.position = Vector3(spawn_pos.x, 0.95, spawn_pos.z)
