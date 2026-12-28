@@ -10,6 +10,7 @@ const MAX_ZOMBIES := 10
 const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower", "Well", "Clinic", "Barracks", "Greenhouse", "Gate", "Wall", "Kitchen", "RadioTower", "WaterTank", "Armory", "LumberMill", "AnimalPen", "Generator", "WaterPurifier", "Garage", "Hospital", "Market", "SnowShelter", "SolarArray", "Barricade"]
 const ZOMBIE_TYPES := ["Walker", "Runner", "Brute", "Frostbitten"]
 const SAVE_PATH := "user://veil_save.cfg"
+const SETTINGS_PATH := "user://veil_settings.cfg"
 
 var player: CharacterBody3D
 var vehicle_visual: Node3D
@@ -96,9 +97,11 @@ var horde_timer := 55.0
 
 func _ready() -> void:
     randomize()
+    _load_settings()
     Engine.max_fps = fps_limit
     _ensure_remote_colonies()
     _make_environment()
+    _apply_graphics_settings()
     _make_world()
     _make_player()
     _make_survivors()
@@ -347,14 +350,37 @@ func _cycle_fps() -> void:
     var idx: int = choices.find(fps_limit)
     fps_limit = choices[(idx + 1) % choices.size()]
     Engine.max_fps = fps_limit
+    _save_settings()
     _open_settings()
 
 func _cycle_graphics() -> void:
     graphics_quality = (graphics_quality + 1) % 3
-    get_viewport().scaling_3d_scale = [0.7, 0.85, 1.0][graphics_quality]
-    sun.shadow_enabled = graphics_quality >= 1
-    sun.directional_shadow_max_distance = 75.0 if graphics_quality == 0 else (105.0 if graphics_quality == 1 else 145.0)
+    _apply_graphics_settings()
+    _save_settings()
     _open_settings()
+
+func _apply_graphics_settings() -> void:
+    get_viewport().scaling_3d_scale = [0.7, 0.85, 1.0][clampi(graphics_quality, 0, 2)]
+    if is_instance_valid(sun):
+        sun.shadow_enabled = graphics_quality >= 1
+        sun.directional_shadow_max_distance = 75.0 if graphics_quality == 0 else (105.0 if graphics_quality == 1 else 145.0)
+
+func _save_settings() -> void:
+    var cfg := ConfigFile.new()
+    cfg.set_value("video", "fps_limit", fps_limit)
+    cfg.set_value("video", "graphics_quality", graphics_quality)
+    var save_error: Error = cfg.save(SETTINGS_PATH)
+    if save_error != OK:
+        push_warning("VEIL settings could not be saved: " + error_string(save_error))
+
+func _load_settings() -> void:
+    var cfg := ConfigFile.new()
+    if cfg.load(SETTINGS_PATH) != OK:
+        return
+    var saved_fps: int = int(cfg.get_value("video", "fps_limit", 60))
+    if saved_fps in [30, 45, 60, 90, 120]:
+        fps_limit = saved_fps
+    graphics_quality = clampi(int(cfg.get_value("video", "graphics_quality", 1)), 0, 2)
 
 func _quit_game() -> void:
     get_tree().quit()
@@ -3387,7 +3413,7 @@ func _refresh_hud() -> void:
         var outpost_population := 0
         for colony in remote_colonies:
             outpost_population += int(colony.get("population", 0))
-        status_label.text = "DAY %d • %s • %s • %s • TEMP %.1f°C • SETTLEMENT %d • OUTPOSTS %d" % [day_number, region_names[region_index], season_name, active_weather_event, colony_temperature, npc_nodes.size(), outpost_population]
+        status_label.text = "DAY %d • %s • %s • %s • TEMP %.1f°C • SETTLEMENT %d • OUTPOSTS %d • HORDE %d (+%d)" % [day_number, region_names[region_index], season_name, active_weather_event, colony_temperature, npc_nodes.size(), outpost_population, horde_wave, horde_remaining]
 
 func _say(text_value: String) -> void:
     message = text_value
