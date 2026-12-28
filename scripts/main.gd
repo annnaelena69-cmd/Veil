@@ -297,7 +297,7 @@ func _save_game() -> void:
     var survivors: Array[Dictionary] = []
     for n in npc_nodes:
         if is_instance_valid(n):
-            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0)), "personality": String(n.get_meta("personality", "Practical")), "morale": float(n.get_meta("morale", 75.0)), "infection": float(n.get_meta("infection", 0.0))})
+            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0)), "personality": String(n.get_meta("personality", "Practical")), "morale": float(n.get_meta("morale", 75.0)), "infection": float(n.get_meta("infection", 0.0)), "work_group": String(n.get_meta("work_group", _work_group_for_role(String(n.get_meta("role")))))})
     cfg.set_value("world", "survivors", survivors)
     var resources_saved: Array[Dictionary] = []
     for item in resource_nodes:
@@ -357,6 +357,7 @@ func _load_game() -> void:
         survivor.set_meta("personality", String(data.get("personality", "Practical")))
         survivor.set_meta("morale", float(data.get("morale", 75.0)))
         survivor.set_meta("infection", float(data.get("infection", 0.0)))
+        survivor.set_meta("work_group", String(data.get("work_group", _work_group_for_role(String(data.get("role", "Gatherer"))))))
     var saved_resources: Array = cfg.get_value("world", "resource_states", [])
     for i in range(mini(saved_resources.size(), resource_nodes.size())):
         resource_nodes[i].available = bool(saved_resources[i].get("available", true))
@@ -911,6 +912,7 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     label.modulate = Color("#f4efdc")
     npc.add_child(label)
     npc.set_meta("role", role)
+    npc.set_meta("work_group", _work_group_for_role(role))
     var traits := ["Brave", "Cautious", "Hardworking", "Kind", "Practical"]
     npc.set_meta("personality", traits[npc_nodes.size() % traits.size()])
     npc.set_meta("morale", randf_range(68.0, 88.0))
@@ -1101,14 +1103,37 @@ func _update_survivors(delta: float) -> void:
         if float(npc.get_meta("hunger")) < 10.0 or thirst < 10.0:
             npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
 
+func _work_group_for_role(role: String) -> String:
+    match role:
+        "Gatherer", "Lumberjack":
+            return "Resource"
+        "Builder":
+            return "Construction"
+        "Forager", "Cook":
+            return "Food"
+        "Guard", "Medic":
+            return "Security & Care"
+        "WaterCarrier":
+            return "Utilities"
+    return "General"
+
+func _work_group_size(group_name: String) -> int:
+    var count := 0
+    for survivor in npc_nodes:
+        if is_instance_valid(survivor) and String(survivor.get_meta("work_group", "General")) == group_name:
+            count += 1
+    return count
+
 func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
+    var group_name := String(npc.get_meta("work_group", _work_group_for_role(role)))
+    var team_bonus := 1 if _work_group_size(group_name) >= 2 else 0
     match role:
         "Gatherer":
-            wood += 1
+            wood += 1 + team_bonus
         "Forager":
-            food += 1
+            food += 1 + team_bonus
         "Builder":
-            builder_progress += 1
+            builder_progress += 1 + team_bonus
             if builder_progress >= 3 and wood >= 2 and stone >= 1:
                 wood -= 2
                 stone -= 1
@@ -1120,15 +1145,15 @@ func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
                 built_nodes.append(fence)
         "Medic":
             if float(npc.get_meta("health")) < 100.0:
-                npc.set_meta("health", minf(100.0, float(npc.get_meta("health")) + 2.0))
+                npc.set_meta("health", minf(100.0, float(npc.get_meta("health")) + 2.0 + float(team_bonus)))
         "WaterCarrier":
-            water += 2
+            water += 2 + team_bonus
         "Cook":
             if food >= 2:
                 food -= 1
-                food += 2
+                food += 2 + team_bonus
         "Lumberjack":
-            wood += 2
+            wood += 2 + team_bonus
 
 func _update_colony_needs(delta: float) -> void:
     var heaters := 0
@@ -1890,12 +1915,13 @@ func _cycle_job() -> void:
     var current: int = roles.find(String(npc.get_meta("role")))
     var next_role: String = roles[(current + 1) % roles.size()]
     npc.set_meta("role", next_role)
+    npc.set_meta("work_group", _work_group_for_role(next_role))
     npc.set_meta("think", 0.1)
     for child in npc.get_children():
         if child is Label3D:
-            child.text = npc.name + " • " + next_role
+            child.text = npc.name + " • " + next_role + " • " + _work_group_for_role(next_role)
             break
-    _say(npc.name + " assigned to " + next_role + ". JOB selects each survivor in turn.")
+    _say(npc.name + " assigned to " + next_role + " / " + _work_group_for_role(next_role) + ". Teams of 2+ gain a work bonus.")
     selected_survivor_index = (selected_survivor_index + 1) % npc_nodes.size()
 
 func _talk() -> void:
@@ -1907,7 +1933,7 @@ func _talk() -> void:
             best = d
             closest = npc
     if closest:
-        _say(closest.name + ": " + String(closest.get_meta("personality", "Practical")) + " • " + String(closest.get_meta("role")) + " • morale %d%% • infection %d%%." % [int(closest.get_meta("morale", 75.0)), int(closest.get_meta("infection", 0.0))])
+        _say(closest.name + ": " + String(closest.get_meta("personality", "Practical")) + " • " + String(closest.get_meta("role")) + " • " + String(closest.get_meta("work_group", "General")) + " • team %d • morale %d%% • infection %d%%." % [_work_group_size(String(closest.get_meta("work_group", "General"))), int(closest.get_meta("morale", 75.0)), int(closest.get_meta("infection", 0.0))])
     else:
         _say("No survivor nearby. Return to the settlement.")
 
