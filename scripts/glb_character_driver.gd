@@ -1,5 +1,5 @@
 extends Node
-## Runtime adapter for optional rigged GLB characters.
+## Runtime adapter for Quaternius UAL2 CC0 animated humanoid GLB.
 
 @export_file("*.glb") var model_path: String = ""
 var actor: Node3D
@@ -7,19 +7,20 @@ var model_instance: Node3D
 var animation_player: AnimationPlayer
 var active_clip: String = ""
 
+# Exact clip names present in UAL2_Standard.glb (43 clips).
 const CLIP_ALIASES := {
-    "idle": ["idle", "Idle", "mixamo.com", "Armature|Idle"],
-    "walk": ["walk", "Walk", "Walking", "Armature|Walk"],
-    "run": ["run", "Run", "Running", "Armature|Run"],
-    "attack": ["attack", "Attack", "Bite", "Armature|Attack"],
-    "combat": ["attack", "Attack", "Punch", "Armature|Attack"],
-    "work": ["work", "Work", "Gather", "Armature|Work"],
-    "eat": ["eat", "Eat", "Eating"],
-    "sleep": ["sleep", "Sleep", "Sleeping"],
-    "talk": ["talk", "Talk", "Talking", "Idle"],
-    "interact": ["interact", "Interact", "Use", "Idle"],
-    "hit": ["hit", "Hit", "Hurt", "Armature|Hit"],
-    "death": ["death", "Death", "Die", "Armature|Death"]
+    "idle": ["Zombie_Idle_Loop", "Idle_No_Loop", "A_TPose"],
+    "walk": ["Zombie_Walk_Fwd_Loop", "Walk_Carry_Loop"],
+    "run": ["Zombie_Walk_Fwd_Loop", "Walk_Carry_Loop"],
+    "attack": ["Zombie_Scratch", "Melee_Hook", "Sword_Regular_A"],
+    "combat": ["Melee_Hook", "Sword_Regular_A", "Zombie_Scratch"],
+    "work": ["TreeChopping_Loop", "Farm_Harvest", "Farm_PlantSeed", "Farm_Watering"],
+    "eat": ["Consume"],
+    "sleep": ["Idle_No_Loop", "Zombie_Idle_Loop"],
+    "talk": ["Idle_Rail_Call", "Yes", "Idle_No_Loop"],
+    "interact": ["Chest_Open", "Consume", "Idle_No_Loop"],
+    "hit": ["Hit_Knockback", "Zombie_Scratch"],
+    "death": ["Hit_Knockback", "LayToIdle"]
 }
 
 func _ready() -> void:
@@ -28,18 +29,18 @@ func _ready() -> void:
         return
     var packed := load(model_path) as PackedScene
     if packed == null:
-        push_warning("VEIL GLB slot could not load: " + model_path)
+        push_warning("VEIL character GLB could not load: " + model_path)
         return
     model_instance = packed.instantiate() as Node3D
     if model_instance == null:
-        push_warning("GLB root must be Node3D: " + model_path)
+        push_warning("VEIL character GLB root must be Node3D: " + model_path)
         return
     model_instance.name = "ImportedGLBCharacter"
     actor.add_child(model_instance)
     animation_player = _find_animation_player(model_instance)
     _hide_procedural_visuals()
     if animation_player == null:
-        push_warning("GLB has no AnimationPlayer: " + model_path)
+        push_warning("VEIL character GLB has no AnimationPlayer: " + model_path)
     else:
         _play_state("idle")
 
@@ -58,11 +59,8 @@ func _play_state(state: String) -> void:
             selected = String(alias)
             break
     if selected.is_empty():
-        for clip_name in animation_player.get_animation_list():
-            if String(clip_name).to_lower().contains(state):
-                selected = String(clip_name)
-                break
-    if selected.is_empty() or selected == active_clip:
+        return
+    if selected == active_clip:
         return
     active_clip = selected
     animation_player.play(active_clip, 0.18)
