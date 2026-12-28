@@ -795,6 +795,7 @@ func _survivor_work_target(role: String) -> Vector3:
         _:
             return Vector3(randf_range(-6, 6), 0.95, randf_range(-6, 6))
 
+
 func _update_zombies(delta: float) -> void:
     var night := _is_night()
     if night:
@@ -819,11 +820,13 @@ func _update_zombies(delta: float) -> void:
         if nearest_npc and nearest_d < zombie.global_position.distance_to(player.global_position):
             target_pos = nearest_npc.global_position
         var delta_pos: Vector3 = target_pos - zombie.global_position
-        if delta_pos.length() > 1.15:
+        var moving := delta_pos.length() > 1.15
+        if moving:
             var zombie_speed: float = float(zombie.get_meta("move_speed", 1.65))
             zombie.velocity.x = delta_pos.normalized().x * zombie_speed
             zombie.velocity.z = delta_pos.normalized().z * zombie_speed
             zombie.move_and_slide()
+            zombie.look_at(Vector3(target_pos.x, zombie.global_position.y, target_pos.z), Vector3.UP)
         elif zombie.global_position.distance_to(player.global_position) < 1.8:
             var defense := 0.0
             for structure in built_nodes:
@@ -833,43 +836,26 @@ func _update_zombies(delta: float) -> void:
             player_health = maxf(0.0, player_health - delta * float(zombie.get_meta("damage", 7.0)) * (1.0 - defense))
         elif nearest_npc and nearest_d < 1.8:
             nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - delta * 5.0))
+
+        var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (5.2 if moving else 1.8)
+        zombie.set_meta("anim_time", anim_time)
+        var swing := sin(anim_time) * (0.48 if moving else 0.12)
+        var arm_l := zombie.get_node_or_null("ZombieArmL") as Node3D
+        var arm_r := zombie.get_node_or_null("ZombieArmR") as Node3D
+        var leg_l := zombie.get_node_or_null("ZombieLegL") as Node3D
+        var leg_r := zombie.get_node_or_null("ZombieLegR") as Node3D
+        if arm_l: arm_l.rotation.x = -0.7 + swing
+        if arm_r: arm_r.rotation.x = -0.7 - swing
+        if leg_l: leg_l.rotation.x = swing * 0.7
+        if leg_r: leg_r.rotation.x = -swing * 0.7
+        var torso := zombie.get_node_or_null("ZombieTorso") as Node3D
+        if torso:
+            torso.rotation.z = 0.18 + sin(anim_time * 0.5) * 0.055
+        zombie.position.y = float(zombie.get_meta("base_y", 0.95)) + absf(sin(anim_time * 0.5)) * (0.035 if moving else 0.012)
+
         if zombie.global_position.distance_to(player.global_position) > 175.0:
             zombie.queue_free()
             zombie_nodes.erase(zombie)
-
-
-func _spawn_zombie() -> void:
-    var angle := randf() * TAU
-    var spawn_pos := player.global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(28, 42)
-    spawn_pos.x = clampf(spawn_pos.x, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
-    spawn_pos.z = clampf(spawn_pos.z, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
-    var zombie := CharacterBody3D.new()
-    var type_index := randi_range(0, ZOMBIE_TYPES.size() - 1)
-    if season_index != 3:
-        type_index = randi_range(0, 2)
-    var zombie_type: String = ZOMBIE_TYPES[type_index]
-    zombie.name = zombie_type
-    zombie.position = Vector3(spawn_pos.x, 0.95, spawn_pos.z)
-    zombie.set_meta("zombie_type", zombie_type)
-    zombie.set_meta("move_speed", [1.5, 2.8, 0.85, 1.9][type_index])
-    zombie.set_meta("damage", [5.0, 3.0, 11.0, 7.0][type_index])
-    add_child(zombie)
-    var collision := CollisionShape3D.new()
-    var shape := CapsuleShape3D.new()
-    shape.radius = 0.4 if type_index != 2 else 0.52
-    shape.height = 1.85 if type_index != 2 else 2.15
-    collision.shape = shape
-    zombie.add_child(collision)
-    var zombie_colors := [Color("#71806a"), Color("#b7a45d"), Color("#554b48"), Color("#8abbd0")]
-    _make_humanoid_visual(zombie, zombie_colors[type_index], true, type_index)
-    if type_index == 1:
-        zombie.scale = Vector3(0.88, 0.92, 0.88)
-    elif type_index == 2:
-        zombie.scale = Vector3(1.28, 1.22, 1.28)
-    elif type_index == 3:
-        zombie.scale = Vector3(1.04, 1.08, 1.04)
-    zombie_nodes.append(zombie)
-    _say("Something is moving in the dark...")
 
 func _update_survival(delta: float) -> void:
     var kitchen_bonus := 0.0
