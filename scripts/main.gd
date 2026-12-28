@@ -68,6 +68,15 @@ var season_visuals_built := false
 var expedition_timer := 0.0
 var expedition_team: Array[String] = []
 var expedition_site := ""
+var region_index := 0
+var region_names := ["Green Valley", "Frozen North", "Ashen Coast", "Pine Highlands", "Old City", "Riverlands"]
+var faction_names := ["Free Settlers", "Northern Watch", "River Traders"]
+var faction_relations := [50, 35, 60]
+var faction_trade_timer := 0.0
+var weather_event_timer := 95.0
+var active_weather_event := "Clear"
+var vehicle_active := false
+var vehicle_fuel_timer := 0.0
 
 func _ready() -> void:
     randomize()
@@ -91,6 +100,8 @@ func _process(delta: float) -> void:
     _update_survivors(delta)
     _update_social_life(delta)
     _update_expedition(delta)
+    _update_world_events(delta)
+    _update_factions(delta)
     _update_zombies(delta)
     _update_survival(delta)
     _update_colony_needs(delta)
@@ -294,6 +305,12 @@ func _save_game() -> void:
     cfg.set_value("expedition", "timer", expedition_timer)
     cfg.set_value("expedition", "team", expedition_team)
     cfg.set_value("expedition", "site", expedition_site)
+    cfg.set_value("world", "region_index", region_index)
+    cfg.set_value("world", "faction_relations", faction_relations)
+    cfg.set_value("world", "weather_timer", weather_event_timer)
+    cfg.set_value("world", "weather_event", active_weather_event)
+    cfg.set_value("world", "vehicle_active", vehicle_active)
+    cfg.set_value("world", "vehicle_fuel_timer", vehicle_fuel_timer)
     cfg.set_value("player", "position", player.global_position)
     cfg.set_value("player", "health", player_health)
     cfg.set_value("player", "hunger", player_hunger)
@@ -347,6 +364,12 @@ func _load_game() -> void:
     for team_member in cfg.get_value("expedition", "team", []):
         expedition_team.append(String(team_member))
     expedition_site = String(cfg.get_value("expedition", "site", ""))
+    region_index = clampi(int(cfg.get_value("world", "region_index", 0)), 0, region_names.size() - 1)
+    faction_relations = cfg.get_value("world", "faction_relations", [50, 35, 60])
+    weather_event_timer = float(cfg.get_value("world", "weather_timer", 95.0))
+    active_weather_event = String(cfg.get_value("world", "weather_event", "Clear"))
+    vehicle_active = bool(cfg.get_value("world", "vehicle_active", false))
+    vehicle_fuel_timer = float(cfg.get_value("world", "vehicle_fuel_timer", 0.0))
     player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
     player_health = float(cfg.get_value("player", "health", 100.0))
     player_hunger = float(cfg.get_value("player", "hunger", 100.0))
@@ -1071,8 +1094,8 @@ func _make_hud() -> void:
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
 
-    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE", "EXPEDITION"]
-    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony, _start_expedition]
+    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE", "EXPEDITION", "REGION", "DIPLOMACY", "VEHICLE"]
+    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony, _start_expedition, _travel_region, _open_diplomacy, _toggle_vehicle]
     for i in range(captions.size()):
         var column := i % 7
         var row := int(i / 7)
@@ -1095,8 +1118,17 @@ func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_si
 func _move_player(delta: float) -> void:
     var keyboard := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward"))
     var direction := (joystick + keyboard).limit_length(1.0)
-    player.velocity.x = direction.x * MOVE_SPEED
-    player.velocity.z = direction.y * MOVE_SPEED
+    var travel_speed := MOVE_SPEED * (1.75 if vehicle_active else 1.0)
+    if vehicle_active:
+        vehicle_fuel_timer += delta
+        if vehicle_fuel_timer >= 18.0:
+            vehicle_fuel_timer = 0.0
+            fuel = maxi(0, fuel - 1)
+            if fuel <= 0:
+                vehicle_active = false
+                _say("Vehicle ran out of fuel and was parked.")
+    player.velocity.x = direction.x * travel_speed
+    player.velocity.z = direction.y * travel_speed
     player.velocity.y -= 22.0 * delta
     player.move_and_slide()
     player.position.x = clampf(player.position.x, -WORLD_RADIUS + 3, WORLD_RADIUS - 3)
@@ -2052,6 +2084,103 @@ func _update_expedition(delta: float) -> void:
     expedition_team.clear()
     expedition_site = ""
 
+
+func _travel_region() -> void:
+    if expedition_timer > 0.0:
+        _say("Wait until the expedition team returns before relocating.")
+        return
+    region_index = (region_index + 1) % region_names.size()
+    var region_colors := [Color("#91a978"), Color("#a9c6d8"), Color("#9b7967"), Color("#6f8b72"), Color("#777b78"), Color("#7596a0")]
+    ground_material.albedo_color = region_colors[region_index]
+    player.global_position = Vector3(0, 1.0, 0)
+    if region_index == 1:
+        season_index = 3
+        _update_season(true)
+    _say("Travelled to %s. Regional conditions and supply opportunities have changed." % region_names[region_index])
+
+func _open_diplomacy() -> void:
+    if wood >= 4:
+        wood -= 4
+        food += 3
+        water += 2
+        faction_relations[0] = mini(100, faction_relations[0] + 8)
+        _say("Free Settlers trade: 4 wood for 3 food and 2 water. Reputation %d." % faction_relations[0])
+    elif food >= 4:
+        food -= 4
+        wood += 3
+        faction_relations[1] = mini(100, faction_relations[1] + 5)
+        _say("Northern Watch trade completed. Reputation %d." % faction_relations[1])
+    else:
+        _say("Factions: Free Settlers %d • Northern Watch %d • River Traders %d. Bring 4 wood or food to negotiate." % [faction_relations[0], faction_relations[1], faction_relations[2]])
+
+func _toggle_vehicle() -> void:
+    if vehicle_active:
+        vehicle_active = false
+        _say("Vehicle parked.")
+        return
+    var has_garage := false
+    for structure in built_nodes:
+        if is_instance_valid(structure) and String(structure.get_meta("kind", "")) == "Garage":
+            has_garage = true
+            break
+    if not has_garage:
+        _say("Build a Garage before using a vehicle.")
+        return
+    if fuel <= 0:
+        _say("Vehicle needs fuel. Find fuel at supply sites.")
+        return
+    vehicle_active = true
+    _say("Vehicle started. Movement speed increased; fuel is consumed while driving.")
+
+func _update_world_events(delta: float) -> void:
+    weather_event_timer -= delta
+    if weather_event_timer > 0.0:
+        return
+    weather_event_timer = randf_range(115.0, 190.0)
+    var events := ["Heavy Rain", "Blizzard", "Heatwave", "Thunderstorm"]
+    active_weather_event = events[randi_range(0, events.size() - 1)]
+    match active_weather_event:
+        "Heavy Rain":
+            colony_temperature -= 1.5
+            for npc in npc_nodes:
+                npc.set_meta("morale", maxf(0.0, float(npc.get_meta("morale", 75.0)) - 2.0))
+            _say("EXTREME WEATHER: heavy rain. Outdoor work slows and morale drops.")
+        "Blizzard":
+            colony_temperature -= 5.0
+            player_health = maxf(0.0, player_health - 2.0)
+            for npc in npc_nodes:
+                npc.set_meta("health", maxf(0.0, float(npc.get_meta("health", 100.0)) - 3.0))
+            _say("DISASTER: blizzard! Survivors need heated shelter.")
+        "Heatwave":
+            colony_temperature += 5.0
+            water = maxi(0, water - 2)
+            _say("EXTREME WEATHER: heatwave. Water demand rises.")
+        "Thunderstorm":
+            if not built_nodes.is_empty() and randf() < 0.45:
+                var damaged: Node3D = built_nodes[randi_range(0, built_nodes.size() - 1)]
+                if is_instance_valid(damaged):
+                    damaged.set_meta("damaged", true)
+            _say("DISASTER: thunderstorm. Inspect and repair your settlement.")
+    var tint := Color("#8296a0")
+    if active_weather_event == "Heatwave":
+        tint = Color("#c59a65")
+    elif active_weather_event == "Blizzard":
+        tint = Color("#b7c9d5")
+    if is_instance_valid(ground_material):
+        ground_material.albedo_color = tint
+
+func _update_factions(delta: float) -> void:
+    faction_trade_timer += delta
+    if faction_trade_timer >= 120.0:
+        faction_trade_timer = 0.0
+        if faction_relations[0] >= 65 and wood >= 2:
+            wood -= 2
+            food += 2
+            _say("Free Settlers sent a supply caravan: 2 wood exchanged for 2 food.")
+        elif faction_relations[2] >= 70:
+            water += 1
+            _say("River Traders shared a water shipment after improved relations.")
+
 func _trade_colony() -> void:
     var has_market := false
     for structure in built_nodes:
@@ -2100,7 +2229,7 @@ func _update_hud() -> void:
 func _refresh_hud() -> void:
     if hud:
         hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d  WATER %d  FUEL %d" % [wood, stone, food, planks, water, fuel]
-        status_label.text = "DAY %d • %s • %s • TEMP %.1f°C • HP %d%% • HUNGER %d%% • COLONY %d • INFECTED %d" % [day_number, season_name, "NIGHT" if _is_night() else "DAY", colony_temperature, int(player_health), int(player_hunger), npc_nodes.size(), zombie_nodes.size()]
+        status_label.text = "DAY %d • %s • %s • %s • TEMP %.1f°C • COLONY %d" % [day_number, region_names[region_index], season_name, active_weather_event, colony_temperature, npc_nodes.size()]
 
 func _say(text_value: String) -> void:
     message = text_value
