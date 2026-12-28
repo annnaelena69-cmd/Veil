@@ -98,46 +98,63 @@ func _make_main_menu() -> void:
     add_child(menu_layer)
     var shade := ColorRect.new()
     shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    shade.color = Color(0.015, 0.025, 0.02, 0.56)
+    shade.color = Color(0.015, 0.025, 0.02, 0.68)
     menu_layer.add_child(shade)
-    var panel := ColorRect.new()
-    panel.position = Vector2(0, 0)
-    panel.size = Vector2(430, 720)
-    panel.color = Color(0.018, 0.032, 0.027, 0.9)
-    menu_layer.add_child(panel)
-    var accent := ColorRect.new()
-    accent.position = Vector2(40, 74)
-    accent.size = Vector2(5, 96)
-    accent.color = Color("#b7c98c")
-    menu_layer.add_child(accent)
+
+    var center := CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu_layer.add_child(center)
+
+    var panel := PanelContainer.new()
+    panel.custom_minimum_size = Vector2(390, 0)
+    panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    center.add_child(panel)
+
+    var stack := VBoxContainer.new()
+    stack.add_theme_constant_override("separation", 14)
+    panel.add_child(stack)
+
     var title := Label.new()
     title.text = "VEIL"
-    title.position = Vector2(62, 66)
-    title.add_theme_font_size_override("font_size", 76)
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size", 64)
     title.add_theme_color_override("font_color", Color("#f1eddb"))
-    menu_layer.add_child(title)
+    stack.add_child(title)
+
     var subtitle := Label.new()
-    subtitle.text = "SURVIVAL  /  SETTLEMENT  /  FOUR SEASONS"
-    subtitle.position = Vector2(64, 155)
-    subtitle.add_theme_font_size_override("font_size", 13)
+    subtitle.text = "SURVIVAL  •  SETTLEMENT  •  FOUR SEASONS"
+    subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    subtitle.add_theme_font_size_override("font_size", 12)
     subtitle.add_theme_color_override("font_color", Color("#b9c5a8"))
-    menu_layer.add_child(subtitle)
+    stack.add_child(subtitle)
+
     var description := Label.new()
     description.text = "Build a home. Grow a colony.\nPrepare for the changing seasons."
-    description.position = Vector2(64, 205)
-    description.add_theme_font_size_override("font_size", 18)
+    description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    description.add_theme_font_size_override("font_size", 17)
     description.add_theme_color_override("font_color", Color("#e0e4d5"))
-    menu_layer.add_child(description)
-    _menu_button(menu_layer, "NEW GAME", 310, _new_game)
-    _menu_button(menu_layer, "CONTINUE", 370, _continue_game)
-    _menu_button(menu_layer, "SETTINGS", 430, _open_settings)
-    _menu_button(menu_layer, "QUIT", 490, _quit_game)
+    stack.add_child(description)
+
+    for entry in [
+        ["NEW GAME", _new_game],
+        ["CONTINUE", _continue_game],
+        ["SETTINGS", _open_settings],
+        ["QUIT", _quit_game]
+    ]:
+        var button := Button.new()
+        button.text = entry[0]
+        button.custom_minimum_size = Vector2(280, 48)
+        button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+        button.add_theme_font_size_override("font_size", 17)
+        button.pressed.connect(entry[1])
+        stack.add_child(button)
+
     var footer := Label.new()
     footer.text = "ANDROID EDITION  •  ARM64"
-    footer.position = Vector2(64, 660)
-    footer.add_theme_font_size_override("font_size", 12)
+    footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    footer.add_theme_font_size_override("font_size", 11)
     footer.add_theme_color_override("font_color", Color("#879582"))
-    menu_layer.add_child(footer)
+    stack.add_child(footer)
 
 func _menu_button(parent: Node, caption: String, y: float, action: Callable) -> void:
     var b := Button.new()
@@ -157,6 +174,24 @@ func _new_game() -> void:
     player_hunger = 100.0
     day_number = 1
     day_clock = 75.0
+    season_index = 0
+    farm_timer = 0.0
+    builder_progress = 0
+    zombie_spawn_timer = 10.0
+    build_index = 0
+    build_rotation = 0.0
+    build_mode = false
+    for item in resource_nodes:
+        item.available = true
+    for item in poi_nodes:
+        item.looted = false
+    for flake in snow_nodes:
+        if is_instance_valid(flake):
+            flake.queue_free()
+    snow_nodes.clear()
+    if is_instance_valid(build_preview):
+        build_preview.queue_free()
+        build_preview = null
     for n in built_nodes:
         if is_instance_valid(n): n.queue_free()
     built_nodes.clear()
@@ -799,40 +834,40 @@ func _make_points_of_interest() -> void:
 
 func _make_hud() -> void:
     var layer := CanvasLayer.new()
+    layer.layer = 5
     add_child(layer)
+
     var panel := ColorRect.new()
     panel.position = Vector2(14, 12)
     panel.size = Vector2(650, 92)
-    panel.color = Color(0.025, 0.04, 0.035, 0.86)
+    panel.color = Color(0.025, 0.04, 0.035, 0.88)
     layer.add_child(panel)
+
     hud = Label.new()
     hud.position = Vector2(16, 10)
     hud.add_theme_font_size_override("font_size", 19)
     hud.add_theme_color_override("font_color", Color("#f4f0df"))
     panel.add_child(hud)
+
     status_label = Label.new()
     status_label.position = Vector2(16, 48)
     status_label.add_theme_font_size_override("font_size", 15)
     status_label.add_theme_color_override("font_color", Color("#cbd7bf"))
     panel.add_child(status_label)
+
     message_label = Label.new()
     message_label.position = Vector2(22, 116)
     message_label.add_theme_font_size_override("font_size", 16)
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
-    var sidebar := ColorRect.new()
-    sidebar.anchor_left = 1.0
-    sidebar.anchor_right = 1.0
-    sidebar.anchor_top = 1.0
-    sidebar.anchor_bottom = 1.0
-    sidebar.position = Vector2(-166, -552)
-    sidebar.size = Vector2(154, 540)
-    sidebar.color = Color(0.025, 0.04, 0.035, 0.72)
-    layer.add_child(sidebar)
+
     var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "MENU"]
     var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _show_main_menu]
     for i in range(captions.size()):
-        _add_button(layer, captions[i], Vector2(-158, -520 + i * 43), Vector2(146, 37), actions[i])
+        var column := i % 6
+        var row := int(i / 6)
+        _add_button(layer, captions[i], Vector2(-614 + column * 102, -88 + row * 42), Vector2(98, 36), actions[i])
+
 
 func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_size: Vector2, action: Callable) -> void:
     var b := Button.new()
@@ -1239,6 +1274,9 @@ func _place_build() -> void:
         return
     var kind: String = BUILD_TYPES[build_index]
     var cost: Vector3i = _build_cost(kind)
+    if not _can_place_build(kind):
+        _say("Area is blocked. Move or rotate the structure before placing it.")
+        return
     if wood < cost.x or stone < cost.y or planks < cost.z:
         _say("Not enough supplies. Need %d wood, %d stone, %d planks." % [cost.x, cost.y, cost.z])
         return
@@ -1257,6 +1295,29 @@ func _place_build() -> void:
         build_preview.queue_free()
         build_preview = null
     _create_preview()
+
+func _can_place_build(kind: String) -> bool:
+    var candidate := _build_position()
+    var radius := 3.0
+    if kind in ["Hospital", "Garage", "Market"]:
+        radius = 4.0
+    elif kind in ["Fence", "Wall", "Gate", "Barricade"]:
+        radius = 1.8
+    for structure in built_nodes:
+        if not is_instance_valid(structure):
+            continue
+        var other_kind := String(structure.get_meta("kind", "House"))
+        var other_radius := 3.0
+        if other_kind in ["Hospital", "Garage", "Market"]:
+            other_radius = 4.0
+        elif other_kind in ["Fence", "Wall", "Gate", "Barricade"]:
+            other_radius = 1.8
+        if Vector2(candidate.x - structure.global_position.x, candidate.z - structure.global_position.z).length() < radius + other_radius:
+            return false
+    if Vector2(candidate.x, candidate.z).length() < 7.0:
+        return false
+    return true
+
 
 func _build_cost(kind: String) -> Vector3i:
     match kind:
