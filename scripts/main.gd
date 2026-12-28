@@ -53,6 +53,7 @@ func _ready() -> void:
     _make_points_of_interest()
     _make_hud()
     _refresh_hud()
+    print("VEIL_RUNTIME_READY: main scene initialized")
 
 func _process(delta: float) -> void:
     _move_player(delta)
@@ -429,13 +430,13 @@ func _update_zombies(delta: float) -> void:
         var nearest_npc: CharacterBody3D = null
         var nearest_d := 99999.0
         for npc in npc_nodes:
-            var d := zombie.global_position.distance_to(npc.global_position)
+            var d: float = zombie.global_position.distance_to(npc.global_position)
             if d < nearest_d:
                 nearest_d = d
                 nearest_npc = npc
         if nearest_npc and nearest_d < zombie.global_position.distance_to(player.global_position):
             target_pos = nearest_npc.global_position
-        var delta_pos := target_pos - zombie.global_position
+        var delta_pos: Vector3 = target_pos - zombie.global_position
         if delta_pos.length() > 1.15:
             zombie.velocity.x = delta_pos.normalized().x * 1.65
             zombie.velocity.z = delta_pos.normalized().z * 1.65
@@ -540,8 +541,8 @@ func _place_build() -> void:
     if not build_mode:
         _say("Tap BUILD to enter construction mode.")
         return
-    var kind := BUILD_TYPES[build_index]
-    var cost := _build_cost(kind)
+    var kind: String = BUILD_TYPES[build_index]
+    var cost: Vector3i = _build_cost(kind)
     if wood < cost.x or stone < cost.y or planks < cost.z:
         _say("Not enough supplies. Need %d wood, %d stone, %d planks." % [cost.x, cost.y, cost.z])
         return
@@ -684,8 +685,8 @@ func _cycle_job() -> void:
         return
     var npc := npc_nodes[0]
     var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
-    var current := roles.find(String(npc.get_meta("role")))
-    var next_role := roles[(current + 1) % roles.size()]
+    var current: int = roles.find(String(npc.get_meta("role")))
+    var next_role: String = roles[(current + 1) % roles.size()]
     npc.set_meta("role", next_role)
     var label := npc.get_child(2) as Label3D
     if label:
