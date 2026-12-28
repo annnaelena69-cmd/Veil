@@ -101,12 +101,39 @@ func _ready() -> void:
     _refresh_hud()
     print("VEIL_RUNTIME_READY: main scene initialized")
 
+func _animate_survivor_rigs(delta: float) -> void:
+    var clock := float(Time.get_ticks_msec()) * 0.001
+    for npc in npc_nodes:
+        if not is_instance_valid(npc):
+            continue
+        var rig := npc.get_node_or_null("ProceduralRig") as Skeleton3D
+        if rig == null:
+            continue
+        var velocity_length := Vector2(npc.velocity.x, npc.velocity.z).length()
+        var moving := velocity_length > 0.12
+        var phase := clock * (8.0 if moving else 1.7) + float(npc.get_instance_id() % 19)
+        var stride := sin(phase) * (0.48 if moving else 0.035)
+        var arm_swing := sin(phase + PI) * (0.36 if moving else 0.025)
+        var state := String(npc.get_meta("state", "Working"))
+        if state in ["Defending", "Rescue", "Evacuating"]:
+            arm_swing -= 0.24
+        if state == "Taking Cover":
+            stride *= 0.55
+        rig.set_bone_pose_rotation(2, Quaternion(Vector3.RIGHT, sin(clock * 1.5) * 0.025))
+        rig.set_bone_pose_rotation(3, Quaternion(Vector3.RIGHT, arm_swing))
+        rig.set_bone_pose_rotation(4, Quaternion(Vector3.RIGHT, -arm_swing))
+        rig.set_bone_pose_rotation(5, Quaternion(Vector3.RIGHT, stride))
+        rig.set_bone_pose_rotation(6, Quaternion(Vector3.RIGHT, -stride))
+        var bob := absf(sin(phase * 2.0)) * (0.035 if moving else 0.008)
+        rig.set_bone_pose_position(0, Vector3(0, bob, 0))
+
 func _process(delta: float) -> void:
     if not game_started:
         return
     _move_player(delta)
     _follow_camera()
     _update_survivors(delta)
+    _animate_survivor_rigs(delta)
     _update_npc_team_support(delta)
     _update_social_life(delta)
     _update_expedition(delta)
