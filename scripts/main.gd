@@ -49,6 +49,7 @@ var game_started := false
 var menu_layer: CanvasLayer
 var settings_panel: Control
 var ground_material: StandardMaterial3D
+var world_environment: Environment
 var season_index := 0
 var season_name := "Spring"
 var fps_limit := 60
@@ -334,6 +335,11 @@ func _update_season(force: bool = false) -> void:
             var light_colors := [Color("#fff1d6"), Color("#fff0cf"), Color("#f3c99c"), Color("#b9d7f0")]
             sun.light_color = light_colors[season_index]
             sun.light_energy = [1.25, 1.42, 1.05, 0.72][season_index]
+        if is_instance_valid(world_environment):
+            var fog_colors := [Color("#a9b8a1"), Color("#b9c4a0"), Color("#c3a17d"), Color("#b8cbd8")]
+            world_environment.fog_light_color = fog_colors[season_index]
+            world_environment.fog_density = [0.0018, 0.0012, 0.0024, 0.0032][season_index]
+            world_environment.ambient_light_color = [Color("#b6c4ad"), Color("#d0c9a7"), Color("#c8a98c"), Color("#a9c2d4")][season_index]
         _rebuild_seasonal_world()
         if season_index == 3:
             _say("WINTER: snowfall, frozen ground and cold nights. Build a heated shelter.")
@@ -390,26 +396,66 @@ func _rebuild_seasonal_world() -> void:
             seasonal_visual_root.add_child(cap)
 func _update_seasonal_effects(delta: float) -> void:
     _update_season()
+    var target_count := 0
     if season_index == 3:
+        target_count = 42
         player_hunger = maxf(0.0, player_hunger - delta * 0.05)
-        if snow_nodes.size() < 24:
-            var flake := MeshInstance3D.new()
-            var mesh := SphereMesh.new()
-            mesh.radius = 0.045
-            flake.mesh = mesh
-            flake.material_override = _mat(Color("#e8f2f5"))
-            flake.position = player.global_position + Vector3(randf_range(-16, 16), randf_range(7, 18), randf_range(-16, 16))
-            add_child(flake)
-            snow_nodes.append(flake)
-    for flake in snow_nodes.duplicate():
-        if not is_instance_valid(flake):
-            snow_nodes.erase(flake)
+    elif season_index == 2:
+        target_count = 14
+    elif season_index == 1 and randf() < 0.018:
+        target_count = 26
+
+    while snow_nodes.size() < target_count:
+        var particle := MeshInstance3D.new()
+        var particle_mesh: Mesh
+        var tint := Color("#e8f2f5")
+        var kind := "snow"
+        if season_index == 2:
+            var leaf_mesh := SphereMesh.new()
+            leaf_mesh.radius = 0.075
+            leaf_mesh.height = 0.035
+            particle_mesh = leaf_mesh
+            tint = [Color("#c77b45"), Color("#d7a04c"), Color("#9d573c")][randi_range(0, 2)]
+            kind = "leaf"
+        elif season_index == 1:
+            var rain_mesh := CylinderMesh.new()
+            rain_mesh.top_radius = 0.012
+            rain_mesh.bottom_radius = 0.012
+            rain_mesh.height = 0.42
+            particle_mesh = rain_mesh
+            tint = Color("#a9c8d8")
+            kind = "rain"
+        else:
+            var snow_mesh := SphereMesh.new()
+            snow_mesh.radius = 0.045
+            particle_mesh = snow_mesh
+        particle.mesh = particle_mesh
+        particle.material_override = _mat(tint)
+        particle.position = player.global_position + Vector3(randf_range(-19.0, 19.0), randf_range(7.0, 20.0), randf_range(-19.0, 19.0))
+        particle.set_meta("weather_kind", kind)
+        particle.set_meta("fall_speed", randf_range(3.0, 5.2) if kind == "rain" else randf_range(1.4, 2.6))
+        add_child(particle)
+        snow_nodes.append(particle)
+
+    for particle in snow_nodes.duplicate():
+        if not is_instance_valid(particle):
+            snow_nodes.erase(particle)
             continue
-        flake.position.y -= delta * 2.2
-        flake.position.x += delta * 0.25
-        if flake.position.y < 0.0 or season_index != 3:
-            flake.queue_free()
-            snow_nodes.erase(flake)
+        var kind := String(particle.get_meta("weather_kind", "snow"))
+        var fall_speed := float(particle.get_meta("fall_speed", 2.0))
+        particle.position.y -= delta * fall_speed
+        if kind == "leaf":
+            particle.position.x += delta * 1.1
+            particle.position.z += delta * 0.35
+            particle.rotate_y(delta * 1.8)
+        elif kind == "snow":
+            particle.position.x += delta * 0.28
+            particle.position.z += delta * 0.12
+        else:
+            particle.position.x -= delta * 0.2
+        if particle.position.y < 0.0 or (kind == "snow" and season_index != 3) or (kind == "leaf" and season_index != 2) or (kind == "rain" and season_index != 1):
+            particle.queue_free()
+            snow_nodes.erase(particle)
 
 
 func _make_environment() -> void:
@@ -436,6 +482,7 @@ func _make_environment() -> void:
     env.adjustment_enabled = true
     env.adjustment_saturation = 1.08
     env.adjustment_contrast = 1.06
+    world_environment = env
     world_env.environment = env
     add_child(world_env)
     sun = DirectionalLight3D.new()
