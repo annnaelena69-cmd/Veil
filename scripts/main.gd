@@ -86,6 +86,7 @@ func _process(delta: float) -> void:
     _move_player(delta)
     _follow_camera()
     _update_survivors(delta)
+    _update_social_life(delta)
     _update_zombies(delta)
     _update_survival(delta)
     _update_colony_needs(delta)
@@ -299,6 +300,11 @@ func _save_game() -> void:
         if is_instance_valid(n):
             survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0)), "personality": String(n.get_meta("personality", "Practical")), "morale": float(n.get_meta("morale", 75.0)), "infection": float(n.get_meta("infection", 0.0)), "work_group": String(n.get_meta("work_group", _work_group_for_role(String(n.get_meta("role")))))})
     cfg.set_value("world", "survivors", survivors)
+    var relationships_saved: Array[Dictionary] = []
+    for n in npc_nodes:
+        if is_instance_valid(n):
+            relationships_saved.append({"name": n.name, "bonds": n.get_meta("bonds", {}), "home": String(n.get_meta("home", "Homeless"))})
+    cfg.set_value("world", "social", relationships_saved)
     var resources_saved: Array[Dictionary] = []
     for item in resource_nodes:
         resources_saved.append({"available": bool(item.available)})
@@ -358,12 +364,22 @@ func _load_game() -> void:
         survivor.set_meta("morale", float(data.get("morale", 75.0)))
         survivor.set_meta("infection", float(data.get("infection", 0.0)))
         survivor.set_meta("work_group", String(data.get("work_group", _work_group_for_role(String(data.get("role", "Gatherer"))))))
+        survivor.set_meta("bonds", {})
+        survivor.set_meta("home", "Homeless")
+    var saved_social: Array = cfg.get_value("world", "social", [])
+    for social_data in saved_social:
+        for survivor in npc_nodes:
+            if survivor.name == String(social_data.get("name", "")):
+                survivor.set_meta("bonds", social_data.get("bonds", {}))
+                survivor.set_meta("home", String(social_data.get("home", "Homeless")))
+                break
     var saved_resources: Array = cfg.get_value("world", "resource_states", [])
     for i in range(mini(saved_resources.size(), resource_nodes.size())):
         resource_nodes[i].available = bool(saved_resources[i].get("available", true))
     var saved_outposts: Array = cfg.get_value("world", "outpost_states", [])
     for i in range(mini(saved_outposts.size(), poi_nodes.size())):
         poi_nodes[i].looted = bool(saved_outposts[i].get("looted", false))
+    _assign_survivor_housing()
     _update_season(true)
     _refresh_hud()
     _say("Save loaded.")
@@ -913,6 +929,8 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     npc.add_child(label)
     npc.set_meta("role", role)
     npc.set_meta("work_group", _work_group_for_role(role))
+    npc.set_meta("bonds", {})
+    npc.set_meta("home", "Homeless")
     var traits := ["Brave", "Cautious", "Hardworking", "Kind", "Practical"]
     npc.set_meta("personality", traits[npc_nodes.size() % traits.size()])
     npc.set_meta("morale", randf_range(68.0, 88.0))
@@ -925,6 +943,51 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     npc.set_meta("think", randf_range(1.0, 3.0))
     npc.set_meta("state", "Working")
     npc_nodes.append(npc)
+    _assign_survivor_housing()
+
+func _assign_survivor_housing() -> void:
+    var houses: Array[Node3D] = []
+    for structure in built_nodes:
+        if is_instance_valid(structure) and String(structure.get_meta("kind", "")) in ["House", "Barracks", "SnowShelter"]:
+            houses.append(structure)
+    var slots := 0
+    for survivor in npc_nodes:
+        if not is_instance_valid(survivor):
+            continue
+        var assigned := false
+        for house_index in range(houses.size()):
+            if slots < (house_index + 1) * 2:
+                survivor.set_meta("home", "Home %02d" % (house_index + 1))
+                assigned = true
+                break
+        if not assigned:
+            survivor.set_meta("home", "Homeless")
+        slots += 1
+
+func _update_social_life(delta: float) -> void:
+    for i in range(npc_nodes.size()):
+        var first: CharacterBody3D = npc_nodes[i]
+        if not is_instance_valid(first):
+            continue
+        var bonds: Dictionary = first.get_meta("bonds", {})
+        for j in range(i + 1, npc_nodes.size()):
+            var second: CharacterBody3D = npc_nodes[j]
+            if not is_instance_valid(second):
+                continue
+            if first.global_position.distance_to(second.global_position) <= 3.5:
+                var score: float = float(bonds.get(second.name, 0.0))
+                var trait_a := String(first.get_meta("personality", "Practical"))
+                var trait_b := String(second.get_meta("personality", "Practical"))
+                var change := delta * (0.035 if trait_a == trait_b or trait_a == "Kind" or trait_b == "Kind" else 0.012)
+                score = clampf(score + change, -100.0, 100.0)
+                bonds[second.name] = score
+                first.set_meta("bonds", bonds)
+                var reverse: Dictionary = second.get_meta("bonds", {})
+                reverse[first.name] = score
+                second.set_meta("bonds", reverse)
+                if String(first.get_meta("home", "Homeless")) != "Homeless" and String(first.get_meta("home")) == String(second.get_meta("home")):
+                    first.set_meta("morale", minf(100.0, float(first.get_meta("morale", 75.0)) + delta * 0.012))
+                    second.set_meta("morale", minf(100.0, float(second.get_meta("morale", 75.0)) + delta * 0.012))
 
 func _recruit_survivor() -> void:
     var nearby_outpost := false
@@ -996,8 +1059,8 @@ func _make_hud() -> void:
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
 
-    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU"]
-    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu]
+    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE"]
+    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony]
     for i in range(captions.size()):
         var column := i % 7
         var row := int(i / 7)
@@ -1924,6 +1987,27 @@ func _cycle_job() -> void:
     _say(npc.name + " assigned to " + next_role + " / " + _work_group_for_role(next_role) + ". Teams of 2+ gain a work bonus.")
     selected_survivor_index = (selected_survivor_index + 1) % npc_nodes.size()
 
+func _trade_colony() -> void:
+    var has_market := false
+    for structure in built_nodes:
+        if is_instance_valid(structure) and String(structure.get_meta("kind", "")) == "Market" and player.global_position.distance_to(structure.global_position) <= 12.0:
+            has_market = true
+            break
+    if not has_market:
+        _say("Build a Market and stand nearby to trade colony supplies.")
+        return
+    if wood >= 3:
+        wood -= 3
+        food += 2
+        water += 1
+        _say("Market trade complete: 3 wood exchanged for 2 food and 1 water.")
+    elif food >= 3:
+        food -= 3
+        wood += 2
+        _say("Market trade complete: 3 food exchanged for 2 wood.")
+    else:
+        _say("Not enough supplies to trade. Need 3 wood or 3 food.")
+
 func _talk() -> void:
     var closest: CharacterBody3D = null
     var best := 6.0
@@ -1933,7 +2017,15 @@ func _talk() -> void:
             best = d
             closest = npc
     if closest:
-        _say(closest.name + ": " + String(closest.get_meta("personality", "Practical")) + " • " + String(closest.get_meta("role")) + " • " + String(closest.get_meta("work_group", "General")) + " • team %d • morale %d%% • infection %d%%." % [_work_group_size(String(closest.get_meta("work_group", "General"))), int(closest.get_meta("morale", 75.0)), int(closest.get_meta("infection", 0.0))])
+        var bonds: Dictionary = closest.get_meta("bonds", {})
+        var best_friend := "No close bond"
+        var best_score := 0.0
+        for survivor_name in bonds:
+            var bond_score := float(bonds[survivor_name])
+            if bond_score > best_score:
+                best_score = bond_score
+                best_friend = String(survivor_name)
+        _say(closest.name + ": " + String(closest.get_meta("personality", "Practical")) + " • " + String(closest.get_meta("role")) + " • " + String(closest.get_meta("work_group", "General")) + " • " + String(closest.get_meta("home", "Homeless")) + " • bond: " + best_friend + " (%d) • morale %d%% • infection %d%%." % [int(best_score), int(closest.get_meta("morale", 75.0)), int(closest.get_meta("infection", 0.0))])
     else:
         _say("No survivor nearby. Return to the settlement.")
 
