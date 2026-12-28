@@ -293,7 +293,7 @@ func _save_game() -> void:
     var survivors: Array[Dictionary] = []
     for n in npc_nodes:
         if is_instance_valid(n):
-            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health"))})
+            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0))})
     cfg.set_value("world", "survivors", survivors)
     var err: Error = cfg.save(SAVE_PATH)
     _say("Game saved." if err == OK else "Save failed: %s" % error_string(err))
@@ -338,6 +338,7 @@ func _load_game() -> void:
         survivor.set_meta("hunger", float(data["hunger"]))
         survivor.set_meta("energy", float(data["energy"]))
         survivor.set_meta("health", float(data["health"]))
+        survivor.set_meta("thirst", float(data.get("thirst", 100.0)))
     _update_season(true)
     _refresh_hud()
     _say("Save loaded.")
@@ -971,6 +972,11 @@ func _update_survivors(delta: float) -> void:
     for npc in npc_nodes:
         var hunger := maxf(0.0, float(npc.get_meta("hunger")) - delta * 0.22)
         var energy := maxf(0.0, float(npc.get_meta("energy")) - delta * 0.12)
+        var thirst := maxf(0.0, float(npc.get_meta("thirst", 100.0)) - delta * 0.16)
+        if thirst < 18.0 and water > 0:
+            water -= 1
+            thirst = 100.0
+        npc.set_meta("thirst", thirst)
         npc.set_meta("hunger", hunger)
         npc.set_meta("energy", energy)
         var think := float(npc.get_meta("think")) - delta
@@ -998,7 +1004,7 @@ func _update_survivors(delta: float) -> void:
             npc.velocity.x = move.normalized().x * 1.05
             npc.velocity.z = move.normalized().z * 1.05
             npc.move_and_slide()
-        if float(npc.get_meta("hunger")) < 10.0:
+        if float(npc.get_meta("hunger")) < 10.0 or thirst < 10.0:
             npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
 
 func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
@@ -1021,6 +1027,61 @@ func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
         "Medic":
             if float(npc.get_meta("health")) < 100.0:
                 npc.set_meta("health", minf(100.0, float(npc.get_meta("health")) + 2.0))
+        "WaterCarrier":
+            water += 2
+        "Cook":
+            if food >= 2:
+                food -= 1
+                food += 2
+        "Lumberjack":
+            wood += 2
+
+func _update_colony_needs(delta: float) -> void:
+    var heaters := 0
+    var generators := 0
+    for structure in built_nodes:
+        var kind := String(structure.get_meta("kind", ""))
+        if kind == "SnowShelter" or kind == "Kitchen":
+            heaters += 1
+        if kind == "Generator":
+            generators += 1
+    if season_index == 3:
+        if generators > 0 and fuel > 0:
+            colony_temperature = minf(19.0, colony_temperature + delta * (0.10 + heaters * 0.08))
+        else:
+            colony_temperature = maxf(-18.0, colony_temperature - delta * (0.035 if heaters > 0 else 0.12))
+        if colony_temperature < 2.0:
+            player_health = maxf(0.0, player_health - delta * 0.35)
+            for npc in npc_nodes:
+                npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 0.22))
+    else:
+        colony_temperature = minf(20.0, colony_temperature + delta * 0.08)
+
+func _update_production(delta: float) -> void:
+    production_timer += delta
+    if production_timer < 30.0:
+        return
+    production_timer = 0.0
+    var workshops := 0
+    var mills := 0
+    var purifiers := 0
+    var generators := 0
+    for structure in built_nodes:
+        match String(structure.get_meta("kind", "")):
+            "Workshop": workshops += 1
+            "LumberMill": mills += 1
+            "WaterPurifier": purifiers += 1
+            "Generator": generators += 1
+    if workshops > 0 and wood >= 2 * workshops:
+        wood -= 2 * workshops
+        planks += workshops
+    if mills > 0:
+        wood += mills
+    if purifiers > 0:
+        water += purifiers * 3
+    if generators > 0 and fuel > 0:
+        fuel = maxi(0, fuel - generators)
+    _refresh_hud()
 
 func _update_farms(delta: float) -> void:
     farm_timer += delta
@@ -1076,6 +1137,9 @@ func _spawn_zombie() -> void:
     zombie.set_meta("damage", [5.0, 3.0, 11.0, 7.0][type_index])
     zombie.set_meta("anim_time", randf() * TAU)
     zombie.set_meta("base_y", 0.95)
+    zombie.set_meta("ai_state", "Roaming")
+    zombie.set_meta("alert", 0.0)
+    zombie.set_meta("wander_target", spawn_pos + Vector3(randf_range(-10, 10), 0, randf_range(-10, 10)))
     add_child(zombie)
     var collision := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
@@ -1226,7 +1290,7 @@ func _update_zombies(delta: float) -> void:
         if not is_instance_valid(zombie):
             zombie_nodes.erase(zombie)
             continue
-        var target_pos := player.global_position
+        var target_pos: Vector3 = zombie.get_meta("wander_target", zombie.global_position)
         var nearest_npc: CharacterBody3D = null
         var nearest_d := 99999.0
         for npc in npc_nodes:
@@ -1234,8 +1298,24 @@ func _update_zombies(delta: float) -> void:
             if d < nearest_d:
                 nearest_d = d
                 nearest_npc = npc
-        if nearest_npc and nearest_d < zombie.global_position.distance_to(player.global_position):
-            target_pos = nearest_npc.global_position
+        var player_distance := zombie.global_position.distance_to(player.global_position)
+        var sees_player := player_distance < (30.0 if _is_night() else 16.0)
+        var sees_survivor := nearest_npc != null and nearest_d < 20.0
+        if sees_player or sees_survivor:
+            zombie.set_meta("ai_state", "Hunting")
+            zombie.set_meta("alert", 5.0)
+            if nearest_npc and nearest_d < player_distance:
+                target_pos = nearest_npc.global_position
+            else:
+                target_pos = player.global_position
+            zombie.set_meta("wander_target", target_pos)
+        else:
+            var alert := maxf(0.0, float(zombie.get_meta("alert", 0.0)) - delta)
+            zombie.set_meta("alert", alert)
+            if alert <= 0.0 and zombie.global_position.distance_to(target_pos) < 2.0:
+                target_pos = zombie.global_position + Vector3(randf_range(-12, 12), 0, randf_range(-12, 12))
+                zombie.set_meta("wander_target", target_pos)
+                zombie.set_meta("ai_state", "Roaming")
         var delta_pos: Vector3 = target_pos - zombie.global_position
         var moving := delta_pos.length() > 1.15
         if moving:
