@@ -138,11 +138,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          godot --headless --verbose --path . --quit-after 5 2>&1 | tee build/runtime-smoke.log
+          echo "Starting Godot headless runtime smoke test..."
+          godot --headless --verbose --path . --quit-after 8 2>&1 | tee build/runtime-smoke.log
+
           if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' build/runtime-smoke.log; then
-            echo "Runtime smoke test reported errors."
+            echo "Runtime smoke test reported script or engine errors."
             exit 1
           fi
+
+          if ! grep -Fq 'VEIL_RUNTIME_READY: main scene initialized' build/runtime-smoke.log; then
+            echo "Runtime smoke test did not reach the main scene _ready() marker."
+            tail -n 120 build/runtime-smoke.log
+            exit 1
+          fi
+
+          echo "Runtime smoke test passed: main scene initialized without reported errors."
 
       - name: Export Android ARM64 APK
         shell: bash
@@ -159,7 +169,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: VEIL-Android-Export-Log
-          path: build/export.log
+          path: build/*.log
           if-no-files-found: ignore
           retention-days: 14
 
