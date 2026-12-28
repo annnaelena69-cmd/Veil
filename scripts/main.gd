@@ -12,6 +12,7 @@ const ZOMBIE_TYPES := ["Walker", "Runner", "Brute", "Frostbitten"]
 const SAVE_PATH := "user://veil_save.cfg"
 
 var player: CharacterBody3D
+var vehicle_visual: Node3D
 var camera: Camera3D
 var sun: DirectionalLight3D
 var hud: Label
@@ -382,6 +383,7 @@ func _load_game() -> void:
     weather_event_timer = float(cfg.get_value("world", "weather_timer", 95.0))
     active_weather_event = String(cfg.get_value("world", "weather_event", "Clear"))
     vehicle_active = bool(cfg.get_value("world", "vehicle_active", false))
+    _set_vehicle_visual_state(vehicle_active)
     vehicle_fuel_timer = float(cfg.get_value("world", "vehicle_fuel_timer", 0.0))
     player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
     player_health = float(cfg.get_value("player", "health", 100.0))
@@ -806,6 +808,7 @@ func _make_player() -> void:
     collision.shape = capsule
     player.add_child(collision)
     _make_humanoid_visual(player, Color("#647d62"), false, 0)
+    _make_vehicle_visual()
     camera = Camera3D.new()
     camera.name = "IsometricCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -816,6 +819,48 @@ func _make_player() -> void:
     _follow_camera()
     camera.make_current()
 
+
+func _make_vehicle_visual() -> void:
+    vehicle_visual = Node3D.new()
+    vehicle_visual.name = "VEIL_Utility_Truck"
+    vehicle_visual.position = Vector3(0, -0.48, 0)
+    vehicle_visual.visible = false
+    player.add_child(vehicle_visual)
+    _box(vehicle_visual, Vector3(0, 0.48, 0), Vector3(1.45, 0.42, 2.55), Color("#35483d"))
+    _box(vehicle_visual, Vector3(0, 0.84, -0.12), Vector3(1.28, 0.58, 1.25), Color("#536c58"))
+    _box(vehicle_visual, Vector3(0, 1.12, -0.12), Vector3(1.12, 0.34, 1.08), Color("#8ba6a0"))
+    _box(vehicle_visual, Vector3(0, 0.78, 1.02), Vector3(1.25, 0.18, 0.55), Color("#28362f"))
+    _box(vehicle_visual, Vector3(0, 0.38, -1.30), Vector3(1.28, 0.18, 0.12), Color("#d5c68b"))
+    for side in [-1.0, 1.0]:
+        for axle in [-0.82, 0.82]:
+            var wheel := MeshInstance3D.new()
+            var wheel_mesh := CylinderMesh.new()
+            wheel_mesh.top_radius = 0.34
+            wheel_mesh.bottom_radius = 0.34
+            wheel_mesh.height = 0.2
+            wheel.mesh = wheel_mesh
+            wheel.rotation.z = PI * 0.5
+            wheel.position = Vector3(side * 0.76, 0.34, axle)
+            wheel.material_override = _mat(Color("#202321"))
+            vehicle_visual.add_child(wheel)
+            var hub := MeshInstance3D.new()
+            var hub_mesh := CylinderMesh.new()
+            hub_mesh.top_radius = 0.13
+            hub_mesh.bottom_radius = 0.13
+            hub_mesh.height = 0.215
+            hub.mesh = hub_mesh
+            hub.rotation.z = PI * 0.5
+            hub.position = Vector3(side * 0.76, 0.34, axle)
+            hub.material_override = _mat(Color("#a6aaa0"))
+            vehicle_visual.add_child(hub)
+    _box(vehicle_visual, Vector3(0, 0.68, 1.34), Vector3(1.3, 0.38, 0.12), Color("#394b40"))
+
+func _set_vehicle_visual_state(active: bool) -> void:
+    if is_instance_valid(vehicle_visual):
+        vehicle_visual.visible = active
+    for child in player.get_children():
+        if child is MeshInstance3D:
+            child.visible = not active
 
 func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, variant: int) -> void:
     var skin_color := Color("#9b765e") if not infected else Color("#7b8a70")
@@ -1142,9 +1187,12 @@ func _move_player(delta: float) -> void:
             fuel = maxi(0, fuel - 1)
             if fuel <= 0:
                 vehicle_active = false
+                _set_vehicle_visual_state(false)
                 _say("Vehicle ran out of fuel and was parked.")
     player.velocity.x = direction.x * travel_speed
     player.velocity.z = direction.y * travel_speed
+    if direction.length() > 0.08:
+        player.rotation.y = atan2(-direction.x, -direction.y)
     player.velocity.y -= 22.0 * delta
     player.move_and_slide()
     player.position.x = clampf(player.position.x, -WORLD_RADIUS + 3, WORLD_RADIUS - 3)
@@ -2220,6 +2268,7 @@ func _open_diplomacy() -> void:
 func _toggle_vehicle() -> void:
     if vehicle_active:
         vehicle_active = false
+        _set_vehicle_visual_state(false)
         _say("Vehicle parked.")
         return
     var has_garage := false
@@ -2234,7 +2283,8 @@ func _toggle_vehicle() -> void:
         _say("Vehicle needs fuel. Find fuel at supply sites.")
         return
     vehicle_active = true
-    _say("Vehicle started. Movement speed increased; fuel is consumed while driving.")
+    _set_vehicle_visual_state(true)
+    _say("Utility truck started. Drive carefully; fuel is consumed while moving.")
 
 func _update_world_events(delta: float) -> void:
     weather_event_timer -= delta
