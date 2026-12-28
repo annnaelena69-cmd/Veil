@@ -838,6 +838,25 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         strap.position = Vector3(0, 0.36, 0.02)
         strap.material_override = _mat(Color("#b29a69"))
         parent.add_child(strap)
+        # Layered field vest, webbing, utility pouches and protective pads.
+        var vest := MeshInstance3D.new()
+        var vest_mesh := CapsuleMesh.new()
+        vest_mesh.radius = 0.255
+        vest_mesh.height = 0.68
+        vest.mesh = vest_mesh
+        vest.position = Vector3(0, 0.08, -0.19)
+        vest.scale = Vector3(1.0, 1.0, 0.48)
+        vest.material_override = _mat(Color("#3e493b"))
+        parent.add_child(vest)
+        _box(parent, Vector3(0, 0.22, -0.265), Vector3(0.34, 0.11, 0.045), Color("#78806a"))
+        _box(parent, Vector3(-0.12, 0.02, -0.275), Vector3(0.09, 0.22, 0.055), Color("#a18b60"))
+        _box(parent, Vector3(0.12, 0.02, -0.275), Vector3(0.09, 0.22, 0.055), Color("#a18b60"))
+        _box(parent, Vector3(0, -0.31, -0.02), Vector3(0.62, 0.12, 0.38), Color("#34352e"))
+        for side in [-1.0, 1.0]:
+            _box(parent, Vector3(side * 0.25, -0.12, -0.285), Vector3(0.13, 0.17, 0.09), Color("#66583f"))
+            _box(parent, Vector3(side * 0.16, -0.69, -0.105), Vector3(0.19, 0.16, 0.12), Color("#6d705e"))
+            _box(parent, Vector3(side * 0.34, -0.19, -0.015), Vector3(0.16, 0.14, 0.16), Color("#4a4b3e"))
+        _box(parent, Vector3(0, -0.31, -0.22), Vector3(0.12, 0.09, 0.045), Color("#b29a69"))
     else:
         var shoulder := MeshInstance3D.new()
         var shoulder_mesh := SphereMesh.new()
