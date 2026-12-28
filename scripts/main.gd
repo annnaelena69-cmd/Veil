@@ -1612,6 +1612,22 @@ func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
         npc.set_meta("resource_target", nearest_resource_index)
     var group_name := String(npc.get_meta("work_group", _work_group_for_role(role)))
     var team_bonus := 1 if _work_group_size(group_name) >= 2 else 0
+    for structure in built_nodes:
+        if not is_instance_valid(structure) or npc.global_position.distance_to(structure.global_position) > 6.0:
+            continue
+        var structure_kind := String(structure.get_meta("kind", ""))
+        structure.set_meta("worker_count", int(structure.get_meta("worker_count", 0)) + 1)
+        if role == "Builder" and bool(structure.get_meta("damaged", false)):
+            structure.set_meta("damaged", false)
+            structure.set_meta("integrity", 100.0)
+            _say(npc.name + " repaired the " + structure_kind + ".")
+        elif role == "Medic" and structure_kind in ["Clinic", "Hospital"]:
+            npc.set_meta("health", minf(100.0, float(npc.get_meta("health", 100.0)) + 4.0))
+        elif role == "WaterCarrier" and structure_kind in ["Well", "WaterTank", "WaterPurifier"]:
+            water += 1
+        elif role == "Cook" and structure_kind in ["Kitchen", "Farm", "Greenhouse"]:
+            food += 1
+        break
     match role:
         "Gatherer", "Lumberjack", "Forager":
             var resource_index := int(npc.get_meta("resource_target", -1))
@@ -1743,14 +1759,25 @@ func _resource_work_target(kind: String) -> Vector3:
         return Vector3(resource_nodes[best_index].get("position", Vector3.ZERO))
     return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
 
+func _facility_work_target(kinds: Array, fallback: Vector3) -> Vector3:
+    var best_position := fallback
+    var best_distance := 99999.0
+    for structure in built_nodes:
+        if not is_instance_valid(structure) or String(structure.get_meta("kind", "")) not in kinds:
+            continue
+        var distance := player.global_position.distance_to(structure.global_position)
+        if distance < best_distance:
+            best_distance = distance
+            best_position = structure.global_position + Vector3(1.5, 0.95, 1.5)
+    return best_position
+
 func _survivor_work_target(role: String) -> Vector3:
     match role:
         "Gatherer":
             return _resource_work_target("wood")
         "Builder":
-            if built_nodes.size() > 0:
-                return built_nodes[0].global_position
-            return Vector3(randf_range(-8, 8), 0.95, randf_range(-8, 8))
+            var fallback := Vector3(randf_range(-8, 8), 0.95, randf_range(-8, 8))
+            return _facility_work_target(["Workshop", "Storage"], built_nodes[0].global_position if not built_nodes.is_empty() else fallback)
         "Forager":
             return _resource_work_target("food")
         "Guard":
@@ -1760,9 +1787,11 @@ func _survivor_work_target(role: String) -> Vector3:
                         return structure.global_position + Vector3(2.0, 0.95, 1.0)
             return Vector3(randf_range(-18, 18), 0.95, randf_range(-18, 18))
         "WaterCarrier":
-            return Vector3(randf_range(-10, 10), 0.95, randf_range(-10, 10))
+            return _facility_work_target(["Well", "WaterTank", "WaterPurifier"], Vector3(randf_range(-10, 10), 0.95, randf_range(-10, 10)))
         "Cook":
-            return Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
+            return _facility_work_target(["Kitchen", "Farm", "Greenhouse"], Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5)))
+        "Medic":
+            return _facility_work_target(["Clinic", "Hospital"], Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5)))
         "Lumberjack":
             return _resource_work_target("wood")
         _:
