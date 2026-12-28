@@ -1224,10 +1224,13 @@ func _update_survivors(delta: float) -> void:
         var arm_r := npc.get_node_or_null("SurvivorArmR") as Node3D
         var leg_l := npc.get_node_or_null("SurvivorLegL") as Node3D
         var leg_r := npc.get_node_or_null("SurvivorLegR") as Node3D
-        if arm_l: arm_l.rotation.x = stride * 0.65
-        if arm_r: arm_r.rotation.x = -stride * 0.65
-        if leg_l: leg_l.rotation.x = -stride
-        if leg_r: leg_r.rotation.x = stride
+        if is_moving:
+            var desired_yaw := atan2(move.x, move.z)
+            npc.rotation.y = lerp_angle(npc.rotation.y, desired_yaw, minf(1.0, delta * 7.5))
+        if arm_l: arm_l.rotation.x = lerpf(arm_l.rotation.x, stride * 0.65, minf(1.0, delta * 11.0))
+        if arm_r: arm_r.rotation.x = lerpf(arm_r.rotation.x, -stride * 0.65, minf(1.0, delta * 11.0))
+        if leg_l: leg_l.rotation.x = lerpf(leg_l.rotation.x, -stride, minf(1.0, delta * 11.0))
+        if leg_r: leg_r.rotation.x = lerpf(leg_r.rotation.x, stride, minf(1.0, delta * 11.0))
         npc.position.y = 0.95 + absf(sin(anim_time * 0.5)) * (0.025 if is_moving else 0.008)
         if float(npc.get_meta("hunger")) < 10.0 or thirst < 10.0:
             npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
