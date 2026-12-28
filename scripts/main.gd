@@ -2093,8 +2093,16 @@ func _spawn_zombie(spawn_override: Vector3 = Vector3.ZERO) -> void:
     collision.shape = shape
     zombie.add_child(collision)
     _make_zombie_visual(zombie, type_index)
-    # Keep infected variants on their distinct procedural silhouettes. The shared
-    # survivor GLB is intentionally not attached to zombies.
+    # Use a dedicated licensed GLB for each infected class when supplied.
+    # Procedural silhouettes remain visible as a playable fallback when a slot is empty.
+    var zombie_model_paths := [
+        "res://assets/characters/zombie_walker.glb",
+        "res://assets/characters/zombie_runner.glb",
+        "res://assets/characters/zombie_brute.glb",
+        "res://assets/characters/zombie_frost.glb"
+    ]
+    zombie.set_meta("visual_tint", Color.WHITE)
+    _attach_glb_character(zombie, zombie_model_paths[type_index])
     if type_index == 1:
         zombie.scale = Vector3(0.88, 0.94, 0.88)
     elif type_index == 2:
