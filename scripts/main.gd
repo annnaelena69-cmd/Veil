@@ -666,7 +666,18 @@ func _generate_region_world() -> void:
     rough_noise.fractal_octaves = 3
     terrain_roughness.noise = rough_noise
     ground_material.roughness_texture = terrain_roughness
+    var terrain_normal := NoiseTexture2D.new()
+    terrain_normal.width = 512
+    terrain_normal.height = 512
+    terrain_normal.seamless = true
+    terrain_normal.noise = terrain_noise
+    terrain_normal.as_normal_map = true
+    terrain_normal.bump_strength = 0.42
+    ground_material.normal_enabled = true
+    ground_material.normal_texture = terrain_normal
+    ground_material.normal_scale = 0.48
     ground_material.uv1_scale = Vector3(18.0, 18.0, 1.0)
+    ground_material.roughness = 0.96
     ground_mesh.material_override = ground_material
     ground_body.add_child(ground_mesh)
     var floor_shape := CollisionShape3D.new()
@@ -692,6 +703,7 @@ func _generate_region_world() -> void:
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
         if Vector2(p.x, p.z).length() > 9.0:
             _make_berry_bush(p)
+    _make_ground_cover()
     for i in range(24):
         var a := TAU * float(i) / 24.0
         var near_pos := Vector3(cos(a) * randf_range(10.0, 18.0), 0, sin(a) * randf_range(10.0, 18.0))
@@ -701,6 +713,46 @@ func _generate_region_world() -> void:
             _make_tree(near_pos, randf_range(0.7, 1.0))
     _build_region_landmarks()
 
+
+func _make_ground_cover() -> void:
+    # Thousands of instanced grass blades add scale and depth without thousands of draw calls.
+    var grass_mesh := BoxMesh.new()
+    grass_mesh.size = Vector3(0.045, 0.34, 0.045)
+    var grass_material := StandardMaterial3D.new()
+    grass_material.albedo_color = Color.WHITE
+    grass_material.vertex_color_use_as_albedo = true
+    grass_material.roughness = 1.0
+    var cover := MultiMeshInstance3D.new()
+    cover.name = "InstancedGroundCover"
+    var multi := MultiMesh.new()
+    multi.transform_format = MultiMesh.TRANSFORM_3D
+    multi.use_colors = true
+    multi.mesh = grass_mesh
+    var region_counts := [2600, 800, 650, 3200, 700, 2200]
+    var quality_scale := [0.45, 0.8, 1.0][clampi(graphics_quality, 0, 2)]
+    var blade_count := int(float(region_counts[region_index]) * quality_scale)
+    multi.instance_count = blade_count
+    cover.multimesh = multi
+    cover.material_override = grass_material
+    region_world_root.add_child(cover)
+    var palettes := [
+        [Color("#526e3d"), Color("#71884a"), Color("#8b9654")],
+        [Color("#9baeb0"), Color("#b8c5bd"), Color("#758f8a")],
+        [Color("#746b55"), Color("#93856a"), Color("#a0957a")],
+        [Color("#345c39"), Color("#527548"), Color("#71864d")],
+        [Color("#656b62"), Color("#838477"), Color("#a09b80")],
+        [Color("#54745b"), Color("#76906a"), Color("#9a9b65")]
+    ]
+    var palette: Array = palettes[region_index]
+    for i in range(blade_count):
+        var p := Vector3(randf_range(-WORLD_RADIUS + 4.0, WORLD_RADIUS - 4.0), 0.17, randf_range(-WORLD_RADIUS + 4.0, WORLD_RADIUS - 4.0))
+        if Vector2(p.x, p.z).length() < 12.0:
+            p.x += 16.0
+        var blade_scale := randf_range(0.55, 1.5)
+        var yaw := randf() * TAU
+        var basis := Basis(Vector3.UP, yaw).scaled(Vector3(randf_range(0.7, 1.3), blade_scale, 1.0))
+        multi.set_instance_transform(i, Transform3D(basis, p))
+        multi.set_instance_color(i, palette[randi_range(0, palette.size() - 1)])
 
 func _make_tree(pos: Vector3, s: float) -> void:
     var root := Node3D.new()
@@ -741,6 +793,17 @@ func _make_tree(pos: Vector3, s: float) -> void:
         crown.scale = canopy_sizes[i]
         crown.material_override = _mat(leaf_colors[i % leaf_colors.size()])
         root.add_child(crown)
+    if region_index in [1, 3]:
+        for branch_index in range(5):
+            var pine_branch := MeshInstance3D.new()
+            var pine_mesh := CylinderMesh.new()
+            pine_mesh.top_radius = 0.0
+            pine_mesh.bottom_radius = 0.72 - float(branch_index) * 0.075
+            pine_mesh.height = 1.05
+            pine_branch.mesh = pine_mesh
+            pine_branch.position = Vector3(0, 1.55 + float(branch_index) * 0.48, 0)
+            pine_branch.material_override = _mat(leaf_colors[(branch_index + 1) % leaf_colors.size()])
+            root.add_child(pine_branch)
     for i in range(3):
         var twig := MeshInstance3D.new()
         var twig_mesh := CylinderMesh.new()
