@@ -90,6 +90,9 @@ var npc_team_order := 0
 var player_noise_timer := 0.0
 var player_noise_position := Vector3.ZERO
 var player_noise_radius := 0.0
+var horde_wave := 0
+var horde_remaining := 0
+var horde_timer := 55.0
 
 func _ready() -> void:
     randomize()
@@ -274,6 +277,9 @@ func _new_game() -> void:
     farm_timer = 0.0
     builder_progress = 0
     zombie_spawn_timer = 10.0
+    horde_wave = 0
+    horde_remaining = 0
+    horde_timer = 55.0
     build_index = 0
     build_rotation = 0.0
     build_mode = false
@@ -366,6 +372,9 @@ func _save_game() -> void:
     cfg.set_value("world", "builder_progress", builder_progress)
     cfg.set_value("world", "farm_timer", farm_timer)
     cfg.set_value("world", "zombie_spawn_timer", zombie_spawn_timer)
+    cfg.set_value("world", "horde_wave", horde_wave)
+    cfg.set_value("world", "horde_remaining", horde_remaining)
+    cfg.set_value("world", "horde_timer", horde_timer)
     cfg.set_value("world", "day", day_number)
     cfg.set_value("world", "clock", day_clock)
     cfg.set_value("world", "season", season_index)
@@ -432,6 +441,9 @@ func _load_game() -> void:
     builder_progress = int(cfg.get_value("world", "builder_progress", 0))
     farm_timer = float(cfg.get_value("world", "farm_timer", 0.0))
     zombie_spawn_timer = float(cfg.get_value("world", "zombie_spawn_timer", 10.0))
+    horde_wave = maxi(0, int(cfg.get_value("world", "horde_wave", 0)))
+    horde_remaining = clampi(int(cfg.get_value("world", "horde_remaining", 0)), 0, 12)
+    horde_timer = maxf(0.0, float(cfg.get_value("world", "horde_timer", 55.0)))
     day_number = int(cfg.get_value("world", "day", 1))
     day_clock = float(cfg.get_value("world", "clock", 75.0))
     season_index = int(cfg.get_value("world", "season", 0))
@@ -2272,12 +2284,24 @@ func _make_zombie_visual(parent: Node3D, variant: int) -> void:
 func _update_zombies(delta: float) -> void:
     var night := _is_night()
     if night:
-        zombie_spawn_timer -= delta
-        if zombie_spawn_timer <= 0.0 and zombie_nodes.size() < MAX_ZOMBIES:
+        var night_cap: int = clampi(MAX_ZOMBIES + int(day_number / 4), MAX_ZOMBIES, 18)
+        horde_timer = maxf(0.0, horde_timer - delta)
+        zombie_spawn_timer = maxf(0.0, zombie_spawn_timer - delta)
+        if horde_timer <= 0.0 and horde_remaining <= 0:
+            horde_wave += 1
+            horde_remaining = clampi(2 + int(day_number / 2), 2, 10)
+            horde_timer = randf_range(150.0, 185.0)
+            _say("HORDE %d — %d infected are moving toward the settlement!" % [horde_wave, horde_remaining])
+        if horde_remaining > 0 and zombie_nodes.size() < night_cap:
             _spawn_zombie()
-            zombie_spawn_timer = randf_range(10.0, 17.0)
+            horde_remaining -= 1
+            zombie_spawn_timer = randf_range(2.0, 3.5)
+        elif zombie_spawn_timer <= 0.0 and zombie_nodes.size() < night_cap:
+            _spawn_zombie()
+            zombie_spawn_timer = randf_range(9.0, 15.0)
     else:
         zombie_spawn_timer = 8.0
+        horde_timer = maxf(horde_timer, 25.0)
     for zombie in zombie_nodes.duplicate():
         if not is_instance_valid(zombie):
             zombie_nodes.erase(zombie)
