@@ -561,6 +561,15 @@ func _make_world() -> void:
     terrain_texture.seamless = true
     terrain_texture.noise = terrain_noise
     ground_material.albedo_texture = terrain_texture
+    var terrain_roughness := NoiseTexture2D.new()
+    terrain_roughness.width = 256
+    terrain_roughness.height = 256
+    var rough_noise := FastNoiseLite.new()
+    rough_noise.seed = 9317
+    rough_noise.frequency = 0.065
+    rough_noise.fractal_octaves = 3
+    terrain_roughness.noise = rough_noise
+    ground_material.roughness_texture = terrain_roughness
     ground_material.uv1_scale = Vector3(18.0, 18.0, 1.0)
     ground_mesh.material_override = ground_material
     ground_body.add_child(ground_mesh)
@@ -1277,6 +1286,23 @@ func _make_zombie_visual(parent: Node3D, variant: int) -> void:
     var mouth_mesh := BoxMesh.new()
     mouth_mesh.size = Vector3(0.2, 0.075, 0.035)
     _zombie_part(parent, mouth_mesh, "ShadowMouth", Vector3(0, 0.68, -0.29), dark)
+    # Original procedural facial details: uneven teeth, infected scars and dark eye sockets.
+    var tooth_material := _mat(Color("#d8d0ae"))
+    for tooth_index in range(5):
+        var tooth := BoxMesh.new()
+        tooth.size = Vector3(0.035, 0.065 if tooth_index % 2 == 0 else 0.045, 0.025)
+        _zombie_part(parent, tooth, "BrokenTooth" + str(tooth_index), Vector3(-0.075 + tooth_index * 0.037, 0.68, -0.316), tooth_material, Vector3(0, 0, float(tooth_index % 2) * 0.12))
+    var scar_material := _mat(Color("#493d38"))
+    for scar_index in range(3):
+        var scar := BoxMesh.new()
+        scar.size = Vector3(0.16 + scar_index * 0.025, 0.025, 0.018)
+        _zombie_part(parent, scar, "FaceScar" + str(scar_index), Vector3(-0.12 + scar_index * 0.08, 0.99 - scar_index * 0.13, -0.272), scar_material, Vector3(0, 0, -0.35 + scar_index * 0.18))
+    for wound_index in range(4):
+        var wound := SphereMesh.new()
+        wound.radius = 0.065 if wound_index % 2 == 0 else 0.045
+        wound.height = 0.035
+        var wound_part := _zombie_part(parent, wound, "InfectionMark" + str(wound_index), Vector3([-0.22, 0.2, 0.19, -0.16][wound_index], [0.35, -0.05, 0.08, -0.32][wound_index], -0.305), _mat(Color("#594b42")))
+        wound_part.rotation.z = float(wound_index) * 0.3
 
     for side in [-1.0, 1.0]:
         var arm_pivot := Node3D.new()
@@ -1293,6 +1319,10 @@ func _make_zombie_visual(parent: Node3D, variant: int) -> void:
         var hand_mesh := SphereMesh.new()
         hand_mesh.radius = 0.13
         _zombie_part(arm_pivot, hand_mesh, "Hand", Vector3(0, -0.76, -0.02), skin)
+        for claw_index in range(3):
+            var claw_mesh := PrismMesh.new()
+            claw_mesh.size = Vector3(0.055, 0.19, 0.06)
+            _zombie_part(arm_pivot, claw_mesh, "FingerClaw" + str(claw_index), Vector3(-0.075 + claw_index * 0.075, -0.88, -0.09), dark, Vector3(0.18, 0, 0))
 
         var leg_pivot := Node3D.new()
         leg_pivot.name = "ZombieLegL" if side < 0 else "ZombieLegR"
@@ -1408,15 +1438,22 @@ func _update_zombies(delta: float) -> void:
                     npc_nodes.erase(nearest_npc)
                     nearest_npc.queue_free()
 
-        var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (5.2 if moving else 1.8)
+        var attacking := player_distance < 1.9 or (nearest_npc != null and nearest_d < 1.9)
+        var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (6.4 if moving else (4.0 if attacking else 1.8))
         zombie.set_meta("anim_time", anim_time)
-        var swing := sin(anim_time) * (0.48 if moving else 0.12)
+        var swing := sin(anim_time) * (0.58 if moving else 0.12)
         var arm_l := zombie.get_node_or_null("ZombieArmL") as Node3D
         var arm_r := zombie.get_node_or_null("ZombieArmR") as Node3D
         var leg_l := zombie.get_node_or_null("ZombieLegL") as Node3D
         var leg_r := zombie.get_node_or_null("ZombieLegR") as Node3D
-        if arm_l: arm_l.rotation.x = -0.7 + swing
-        if arm_r: arm_r.rotation.x = -0.7 - swing
+        if arm_l: arm_l.rotation.x = (-1.0 if attacking else -0.7) + swing
+        if arm_r: arm_r.rotation.x = (-1.0 if attacking else -0.7) - swing
+        if attacking:
+            if arm_l: arm_l.rotation.z = -0.28 + sin(anim_time * 2.0) * 0.08
+            if arm_r: arm_r.rotation.z = 0.28 - sin(anim_time * 2.0) * 0.08
+        else:
+            if arm_l: arm_l.rotation.z = 0.0
+            if arm_r: arm_r.rotation.z = 0.0
         if leg_l: leg_l.rotation.x = swing * 0.7
         if leg_r: leg_r.rotation.x = -swing * 0.7
         var torso := zombie.get_node_or_null("ZombieTorso") as Node3D
