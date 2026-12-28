@@ -1058,6 +1058,9 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     npc.set_meta("target", spawn_position)
     npc.set_meta("think", randf_range(1.0, 3.0))
     npc.set_meta("state", "Working")
+    npc.set_meta("combat_cooldown", randf_range(0.2, 1.0))
+    npc.set_meta("care_cooldown", randf_range(0.5, 2.0))
+    npc.set_meta("alerted", false)
     npc_nodes.append(npc)
     _assign_survivor_housing()
 
@@ -1268,10 +1271,61 @@ func _update_survivors(delta: float) -> void:
         var think := float(npc.get_meta("think")) - delta
         var target: Vector3 = npc.get_meta("target")
         var schedule_phase := day_clock / DAY_LENGTH
+        var role_now := String(npc.get_meta("role", "Gatherer"))
+        var care_cooldown := maxf(0.0, float(npc.get_meta("care_cooldown", 0.0)) - delta)
+        npc.set_meta("care_cooldown", care_cooldown)
+        var combat_cooldown := maxf(0.0, float(npc.get_meta("combat_cooldown", 0.0)) - delta)
+        npc.set_meta("combat_cooldown", combat_cooldown)
+        var nearest_threat: CharacterBody3D = null
+        var threat_distance := 99999.0
+        for threat in zombie_nodes:
+            if is_instance_valid(threat):
+                var threat_d := npc.global_position.distance_to(threat.global_position)
+                if threat_d < threat_distance:
+                    threat_distance = threat_d
+                    nearest_threat = threat
+        var care_target: CharacterBody3D = null
+        var care_distance := 99999.0
+        if role_now == "Medic" or String(npc.get_meta("personality", "")) == "Kind":
+            for patient in npc_nodes:
+                if patient != npc and is_instance_valid(patient):
+                    var patient_health := float(patient.get_meta("health", 100.0))
+                    if patient_health < 78.0 and patient_health > 0.0:
+                        var patient_d := npc.global_position.distance_to(patient.global_position)
+                        if patient_d < care_distance:
+                            care_distance = patient_d
+                            care_target = patient
+        var defending := role_now == "Guard" or String(npc.get_meta("personality", "")) == "Brave"
+        if care_target != null and care_distance < 18.0 and (role_now == "Medic" or care_distance < 5.0):
+            npc.set_meta("state", "Treating")
+            target = care_target.global_position
+            if care_distance < 2.0 and care_cooldown <= 0.0:
+                care_target.set_meta("health", minf(100.0, float(care_target.get_meta("health", 100.0)) + (7.0 if role_now == "Medic" else 3.0)))
+                care_target.set_meta("morale", minf(100.0, float(care_target.get_meta("morale", 70.0)) + 1.0))
+                npc.set_meta("care_cooldown", 4.0 if role_now == "Medic" else 7.0)
+                _say(npc.name + " is helping " + care_target.name + ".")
+        elif defending and nearest_threat != null and threat_distance < 17.0:
+            npc.set_meta("state", "Defending")
+            target = nearest_threat.global_position
+            if threat_distance < 2.5 and combat_cooldown <= 0.0:
+                var threat_health := float(nearest_threat.get_meta("health", 30.0)) - (8.0 if role_now == "Guard" else 5.0)
+                nearest_threat.set_meta("health", threat_health)
+                npc.set_meta("combat_cooldown", 1.15)
+                if threat_health <= 0.0:
+                    zombie_nodes.erase(nearest_threat)
+                    nearest_threat.queue_free()
+                    _say(npc.name + " defended the settlement and eliminated a zombie.")
+        elif nearest_threat != null and threat_distance < 5.0:
+            npc.set_meta("state", "Taking Cover")
+            var escape_dir: Vector3 = npc.global_position - nearest_threat.global_position
+            if escape_dir.length() < 0.1:
+                escape_dir = Vector3.RIGHT
+            target = npc.global_position + escape_dir.normalized() * 8.0
         var is_night_time := _is_night()
         var weather_shelter := active_weather_event in ["Heavy Rain", "Blizzard", "Thunderstorm"]
         var assigned_home: Vector3 = npc.get_meta("home_position", npc.position)
-        if think <= 0.0 or npc.position.distance_to(target) < 1.2:
+        var urgent_ai_state := String(npc.get_meta("state", "")) in ["Treating", "Defending", "Taking Cover"]
+        if not urgent_ai_state and (think <= 0.0 or npc.position.distance_to(target) < 1.2):
             if npc.position.distance_to(target) < 1.5 and String(npc.get_meta("state", "")) == "Working":
                 _complete_npc_work(npc, String(npc.get_meta("role")))
             if is_night_time and String(npc.get_meta("home", "Homeless")) != "Homeless":
@@ -1493,6 +1547,7 @@ func _spawn_zombie(spawn_override: Vector3 = Vector3.ZERO) -> void:
     zombie.set_meta("alert", 0.0)
     zombie.set_meta("wander_target", spawn_pos + Vector3(randf_range(-10, 10), 0, randf_range(-10, 10)))
     zombie.set_meta("attack_cooldown", randf_range(0.0, 1.0))
+    zombie.set_meta("health", 30.0 if type_index != 2 else 58.0)
     add_child(zombie)
     var collision := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
@@ -1681,6 +1736,12 @@ func _update_zombies(delta: float) -> void:
         var sees_survivor := nearest_npc != null and nearest_d < 20.0
         if sees_player or sees_survivor:
             zombie.set_meta("ai_state", "Hunting")
+            if not bool(zombie.get_meta("alerted_colony", false)):
+                zombie.set_meta("alerted_colony", true)
+                for survivor in npc_nodes:
+                    if is_instance_valid(survivor):
+                        survivor.set_meta("think", 0.05)
+                        survivor.set_meta("alerted", true)
             zombie.set_meta("alert", 5.0)
             if nearest_npc and nearest_d < player_distance:
                 target_pos = nearest_npc.global_position
@@ -1715,6 +1776,8 @@ func _update_zombies(delta: float) -> void:
             if hit_timer <= 0.0:
                 nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - float(zombie.get_meta("damage", 5.0))))
                 nearest_npc.set_meta("infection", minf(100.0, float(nearest_npc.get_meta("infection", 0.0)) + 18.0))
+                nearest_npc.set_meta("state", "Under Attack")
+                nearest_npc.set_meta("think", 0.05)
                 zombie.set_meta("attack_cooldown", 1.25)
                 if float(nearest_npc.get_meta("health")) <= 0.0:
                     _say(String(nearest_npc.name) + " has fallen. Protect your colony.")
