@@ -133,6 +133,17 @@ jobs:
           godot --version
           godot --headless --editor --path . --quit
 
+      - name: Runtime smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          godot --headless --verbose --path . --quit-after 5 2>&1 | tee build/runtime-smoke.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' build/runtime-smoke.log; then
+            echo "Runtime smoke test reported errors."
+            exit 1
+          fi
+
       - name: Export Android ARM64 APK
         shell: bash
         run: |
