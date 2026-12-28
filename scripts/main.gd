@@ -168,6 +168,15 @@ func _process(delta: float) -> void:
 
 
 
+
+func _attach_glb_character(actor: CharacterBody3D, model_path: String) -> void:
+    # Optional licensed GLB slot; procedural fallback remains active if absent.
+    var driver := Node.new()
+    driver.name = "GLBCharacterDriver"
+    driver.set_script(load("res://scripts/glb_character_driver.gd"))
+    driver.set("model_path", model_path)
+    actor.add_child(driver)
+
 func _make_main_menu() -> void:
     menu_layer = CanvasLayer.new()
     menu_layer.layer = 20
@@ -1170,6 +1179,7 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     collision.shape = shape
     npc.add_child(collision)
     _make_humanoid_visual(npc, tint, false, 0)
+    _attach_glb_character(npc, "res://assets/characters/survivor.glb")
     var label := Label3D.new()
     label.text = survivor_name + " • " + role
     label.position.y = 1.35
@@ -1653,6 +1663,21 @@ func _update_survivors(delta: float) -> void:
             npc.velocity.x = move.normalized().x * npc_speed
             npc.velocity.z = move.normalized().z * npc_speed
             npc.move_and_slide()
+        var current_activity := String(npc.get_meta("state", "Working"))
+        var activity_animation := "walk" if is_moving else "idle"
+        if current_activity in ["Working", "Extra Shift"]:
+            activity_animation = "work" if not is_moving else "walk"
+        elif current_activity == "Eating":
+            activity_animation = "eat"
+        elif current_activity in ["Sleeping", "Resting"]:
+            activity_animation = "sleep" if not is_moving else "walk"
+        elif current_activity == "Defending":
+            activity_animation = "combat"
+        elif current_activity in ["Treating", "Helping"]:
+            activity_animation = "interact"
+        elif current_activity == "Socializing":
+            activity_animation = "talk"
+        npc.set_meta("animation_state", activity_animation)
         var anim_time := float(npc.get_meta("anim_time", 0.0)) + delta * (6.0 if is_moving else 1.8)
         npc.set_meta("anim_time", anim_time)
         var stride := sin(anim_time) * (0.42 if is_moving else 0.035)
@@ -1939,6 +1964,8 @@ func _spawn_zombie(spawn_override: Vector3 = Vector3.ZERO) -> void:
     collision.shape = shape
     zombie.add_child(collision)
     _make_zombie_visual(zombie, type_index)
+    var zombie_model_paths := ["res://assets/characters/zombie_walker.glb", "res://assets/characters/zombie_runner.glb", "res://assets/characters/zombie_brute.glb", "res://assets/characters/zombie_frost.glb"]
+    _attach_glb_character(zombie, zombie_model_paths[type_index])
     if type_index == 1:
         zombie.scale = Vector3(0.88, 0.94, 0.88)
     elif type_index == 2:
@@ -2175,6 +2202,7 @@ func _update_zombies(delta: float) -> void:
                     nearest_npc.queue_free()
 
         var attacking := player_distance < 1.9 or (nearest_npc != null and nearest_d < 1.9)
+        zombie.set_meta("animation_state", "attack" if attacking else ("run" if moving and zombie_type == "Runner" else ("walk" if moving else "idle")))
         var attack_phase := maxf(0.0, float(zombie.get_meta("attack_phase", 0.0)) - delta)
         zombie.set_meta("attack_phase", attack_phase)
         var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (7.2 if moving else (5.2 if attacking else 1.8))
