@@ -39,6 +39,7 @@ var build_index := 0
 var build_rotation := 0.0
 var build_preview: Node3D
 var npc_nodes: Array[CharacterBody3D] = []
+var selected_survivor_index := 0
 var zombie_nodes: Array[CharacterBody3D] = []
 var resource_nodes: Array[Dictionary] = []
 var built_nodes: Array[Node3D] = []
@@ -1340,12 +1341,12 @@ func _update_zombies(delta: float) -> void:
             if d < nearest_d:
                 nearest_d = d
                 nearest_npc = npc
-        var player_distance := zombie.global_position.distance_to(player.global_position)
+        var player_distance: float = zombie.global_position.distance_to(player.global_position)
         var zombie_type := String(zombie.get_meta("zombie_type", "Walker"))
         var detection_range := 34.0 if zombie_type == "Runner" else (12.0 if zombie_type == "Brute" else 22.0)
         if _is_night():
             detection_range += 8.0
-        var sees_player := player_distance < detection_range
+        var sees_player: bool = player_distance < detection_range
         var sees_survivor := nearest_npc != null and nearest_d < 20.0
         if sees_player or sees_survivor:
             zombie.set_meta("ai_state", "Hunting")
