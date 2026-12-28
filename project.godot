@@ -16,19 +16,19 @@ window/handheld/orientation=1
 [input]
 move_left={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":65), Object(InputEventKey,"physical_keycode":KEY_LEFT)]
+"events": [Object(InputEventKey,"physical_keycode":65)]
 }
 move_right={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":68), Object(InputEventKey,"physical_keycode":KEY_RIGHT)]
+"events": [Object(InputEventKey,"physical_keycode":68)]
 }
 move_forward={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":87), Object(InputEventKey,"physical_keycode":KEY_UP)]
+"events": [Object(InputEventKey,"physical_keycode":87)]
 }
 move_back={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":83), Object(InputEventKey,"physical_keycode":KEY_DOWN)]
+"events": [Object(InputEventKey,"physical_keycode":83)]
 }
 
 [rendering]
