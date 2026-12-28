@@ -326,10 +326,10 @@ func _rebuild_seasonal_world() -> void:
             var cap_mesh := SphereMesh.new()
             cap_mesh.radius = 0.9
             cap.mesh = cap_mesh
-            cap.position = Vector3(0, 4.0, 0)
-            cap.scale = Vector3(1.0, 0.38, 1.0)
+            cap.position = tree.global_position + Vector3(0, 4.0 * tree.scale.y, 0)
+            cap.scale = Vector3(tree.scale.x, 0.38 * tree.scale.y, tree.scale.z)
             cap.material_override = _mat(Color("#e8f1f5"))
-            tree.add_child(cap)
+            seasonal_visual_root.add_child(cap)
 func _update_seasonal_effects(delta: float) -> void:
     _update_season()
     if season_index == 3:
@@ -1192,6 +1192,7 @@ func _build_cost(kind: String) -> Vector3i:
 func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
     var wood_color := Color("#876344")
     var roof_color := Color("#4f4436")
+    var dark := Color("#242824")
     if ghost:
         wood_color.a = 0.48
         roof_color.a = 0.48
