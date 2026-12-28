@@ -297,7 +297,7 @@ func _save_game() -> void:
     var survivors: Array[Dictionary] = []
     for n in npc_nodes:
         if is_instance_valid(n):
-            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0))})
+            survivors.append({"name": n.name, "role": String(n.get_meta("role")), "position": n.position, "hunger": float(n.get_meta("hunger")), "energy": float(n.get_meta("energy")), "health": float(n.get_meta("health")), "thirst": float(n.get_meta("thirst", 100.0)), "personality": String(n.get_meta("personality", "Practical")), "morale": float(n.get_meta("morale", 75.0)), "infection": float(n.get_meta("infection", 0.0))})
     cfg.set_value("world", "survivors", survivors)
     var resources_saved: Array[Dictionary] = []
     for item in resource_nodes:
@@ -354,6 +354,9 @@ func _load_game() -> void:
         survivor.set_meta("energy", float(data["energy"]))
         survivor.set_meta("health", float(data["health"]))
         survivor.set_meta("thirst", float(data.get("thirst", 100.0)))
+        survivor.set_meta("personality", String(data.get("personality", "Practical")))
+        survivor.set_meta("morale", float(data.get("morale", 75.0)))
+        survivor.set_meta("infection", float(data.get("infection", 0.0)))
     var saved_resources: Array = cfg.get_value("world", "resource_states", [])
     for i in range(mini(saved_resources.size(), resource_nodes.size())):
         resource_nodes[i].available = bool(saved_resources[i].get("available", true))
@@ -908,6 +911,10 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     label.modulate = Color("#f4efdc")
     npc.add_child(label)
     npc.set_meta("role", role)
+    var traits := ["Brave", "Cautious", "Hardworking", "Kind", "Practical"]
+    npc.set_meta("personality", traits[npc_nodes.size() % traits.size()])
+    npc.set_meta("morale", randf_range(68.0, 88.0))
+    npc.set_meta("infection", 0.0)
     npc.set_meta("hunger", randf_range(65.0, 100.0))
     npc.set_meta("energy", randf_range(65.0, 100.0))
     npc.set_meta("health", 100.0)
@@ -1020,7 +1027,7 @@ func _move_player(delta: float) -> void:
     player.position.y = maxf(player.position.y, 0.95)
 
 func _update_survivors(delta: float) -> void:
-    for npc in npc_nodes:
+    for npc in npc_nodes.duplicate():
         var hunger := maxf(0.0, float(npc.get_meta("hunger")) - delta * 0.22)
         var energy := maxf(0.0, float(npc.get_meta("energy")) - delta * 0.12)
         var thirst := maxf(0.0, float(npc.get_meta("thirst", 100.0)) - delta * 0.16)
@@ -1030,6 +1037,29 @@ func _update_survivors(delta: float) -> void:
         npc.set_meta("thirst", thirst)
         npc.set_meta("hunger", hunger)
         npc.set_meta("energy", energy)
+        var morale: float = float(npc.get_meta("morale", 75.0))
+        if hunger < 25.0 or thirst < 25.0:
+            morale -= delta * 0.55
+        elif hunger > 55.0 and thirst > 55.0:
+            morale += delta * 0.10
+        if float(npc.get_meta("health")) < 50.0:
+            morale -= delta * 0.2
+        if String(npc.get_meta("personality", "Practical")) == "Kind" and npc_nodes.size() > 1:
+            morale += delta * 0.025
+        morale = clampf(morale, 0.0, 100.0)
+        npc.set_meta("morale", morale)
+        var infection: float = float(npc.get_meta("infection", 0.0))
+        if infection > 0.0:
+            infection = minf(100.0, infection + delta * 0.22)
+            npc.set_meta("infection", infection)
+            if infection >= 100.0:
+                _say(npc.name + " has succumbed to the infection and turned.")
+                _spawn_zombie(npc.global_position)
+                npc_nodes.erase(npc)
+                npc.queue_free()
+                continue
+            if infection >= 45.0:
+                npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 0.12))
         var think := float(npc.get_meta("think")) - delta
         var target: Vector3 = npc.get_meta("target")
         if think <= 0.0 or npc.position.distance_to(target) < 1.2:
@@ -1189,11 +1219,13 @@ func _survivor_work_target(role: String) -> Vector3:
 
 
 
-func _spawn_zombie() -> void:
+func _spawn_zombie(spawn_override: Vector3 = Vector3.ZERO) -> void:
     if not is_instance_valid(player):
         return
-    var angle := randf() * TAU
-    var spawn_pos := player.global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(28.0, 42.0)
+    var spawn_pos := spawn_override
+    if spawn_override == Vector3.ZERO:
+        var angle := randf() * TAU
+        spawn_pos = player.global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(28.0, 42.0)
     spawn_pos.x = clampf(spawn_pos.x, -WORLD_RADIUS + 4.0, WORLD_RADIUS - 4.0)
     spawn_pos.z = clampf(spawn_pos.z, -WORLD_RADIUS + 4.0, WORLD_RADIUS - 4.0)
     var zombie := CharacterBody3D.new()
@@ -1432,6 +1464,7 @@ func _update_zombies(delta: float) -> void:
             zombie.set_meta("attack_cooldown", hit_timer)
             if hit_timer <= 0.0:
                 nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - float(zombie.get_meta("damage", 5.0))))
+                nearest_npc.set_meta("infection", minf(100.0, float(nearest_npc.get_meta("infection", 0.0)) + 18.0))
                 zombie.set_meta("attack_cooldown", 1.25)
                 if float(nearest_npc.get_meta("health")) <= 0.0:
                     _say(String(nearest_npc.name) + " has fallen. Protect your colony.")
@@ -1874,7 +1907,7 @@ func _talk() -> void:
             best = d
             closest = npc
     if closest:
-        _say(closest.name + ": Role " + String(closest.get_meta("role")) + ", needs food and rest.")
+        _say(closest.name + ": " + String(closest.get_meta("personality", "Practical")) + " • " + String(closest.get_meta("role")) + " • morale %d%% • infection %d%%." % [int(closest.get_meta("morale", 75.0)), int(closest.get_meta("infection", 0.0))])
     else:
         _say("No survivor nearby. Return to the settlement.")
 
