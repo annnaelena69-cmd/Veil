@@ -364,32 +364,72 @@ func _make_world() -> void:
         var p := Vector3(cos(angle) * randf_range(48, 88), 0, sin(angle) * randf_range(48, 88))
         _make_ruin(p, i)
 
+
 func _make_tree(pos: Vector3, s: float) -> void:
     var root := Node3D.new()
     root.position = pos
     root.scale = Vector3.ONE * s
     add_child(root)
-    _box(root, Vector3(0, 1.35, 0), Vector3(0.55, 2.7, 0.55), Color("#604832"))
-    var crown := MeshInstance3D.new()
-    var mesh := SphereMesh.new()
-    mesh.radius = 1.65
-    mesh.height = 3.3
-    crown.mesh = mesh
-    crown.position.y = 3.4
-    crown.material_override = _mat(Color("#315b3b"))
-    root.add_child(crown)
+
+    var trunk := MeshInstance3D.new()
+    var trunk_mesh := CylinderMesh.new()
+    trunk_mesh.top_radius = 0.19
+    trunk_mesh.bottom_radius = 0.34
+    trunk_mesh.height = 3.15
+    trunk.mesh = trunk_mesh
+    trunk.position.y = 1.55
+    trunk.material_override = _mat(Color("#59402d"))
+    root.add_child(trunk)
+
+    # Low-poly branching and layered foliage replace the old single sphere canopy.
+    for branch_index in range(3):
+        var branch := MeshInstance3D.new()
+        var branch_mesh := CylinderMesh.new()
+        branch_mesh.top_radius = 0.075
+        branch_mesh.bottom_radius = 0.13
+        branch_mesh.height = 1.25
+        branch.mesh = branch_mesh
+        branch.position = Vector3([-0.48, 0.42, 0.12][branch_index], 2.05 + branch_index * 0.18, [0.18, -0.28, 0.48][branch_index])
+        branch.rotation_degrees = Vector3(0, branch_index * 65.0, 48.0)
+        branch.material_override = _mat(Color("#604832"))
+        root.add_child(branch)
+
+    var leaf_colors := [Color("#315b3b"), Color("#3d7045"), Color("#477d4b")]
+    var canopy_offsets := [Vector3(0, 3.55, 0), Vector3(-0.78, 3.25, 0.12), Vector3(0.72, 3.32, -0.18), Vector3(0.05, 4.12, 0.05)]
+    var canopy_sizes := [Vector3(1.28, 1.15, 1.22), Vector3(0.92, 0.86, 0.94), Vector3(0.96, 0.9, 0.92), Vector3(0.92, 0.86, 0.9)]
+    for i in range(canopy_offsets.size()):
+        var crown := MeshInstance3D.new()
+        var crown_mesh := SphereMesh.new()
+        crown_mesh.radius = 1.0
+        crown_mesh.height = 2.0
+        crown.mesh = crown_mesh
+        crown.position = canopy_offsets[i]
+        crown.scale = canopy_sizes[i]
+        crown.material_override = _mat(leaf_colors[i % leaf_colors.size()])
+        root.add_child(crown)
+
     _add_resource(pos, "wood", 1)
 
+
 func _make_rock(pos: Vector3, s: float) -> void:
-    var rock := MeshInstance3D.new()
-    var mesh := SphereMesh.new()
-    mesh.radius = 0.8
-    mesh.height = 1.25
-    rock.mesh = mesh
-    rock.position = pos + Vector3(0, 0.45 * s, 0)
-    rock.scale = Vector3(s, s * 0.7, s)
-    rock.material_override = _mat(Color("#777d78"))
-    add_child(rock)
+    var root := Node3D.new()
+    root.position = pos
+    root.scale = Vector3.ONE * s
+    add_child(root)
+    var stone_colors := [Color("#737a78"), Color("#858b86"), Color("#626b69")]
+    var offsets := [Vector3(0, 0.48, 0), Vector3(-0.48, 0.3, 0.12), Vector3(0.42, 0.26, -0.22)]
+    var sizes := [Vector3(0.92, 0.72, 0.78), Vector3(0.58, 0.48, 0.52), Vector3(0.52, 0.42, 0.5)]
+    for i in range(offsets.size()):
+        var rock := MeshInstance3D.new()
+        var mesh := SphereMesh.new()
+        mesh.radius = 0.8
+        mesh.height = 1.35
+        rock.mesh = mesh
+        rock.position = offsets[i]
+        rock.scale = sizes[i]
+        rock.rotation_degrees = Vector3(float(i * 13), float(i * 37), float(i * 9))
+        rock.material_override = _mat(stone_colors[i])
+        root.add_child(rock)
     _add_resource(pos, "stone", 1)
 
 func _make_berry_bush(pos: Vector3) -> void:
@@ -429,6 +469,7 @@ func _make_ruin(pos: Vector3, index: int) -> void:
     ruin.add_child(marker)
     poi_nodes.append({"position": pos, "looted": false, "name": "Outpost %02d" % (index + 1)})
 
+
 func _make_player() -> void:
     player = CharacterBody3D.new()
     player.name = "Player"
@@ -436,33 +477,99 @@ func _make_player() -> void:
     add_child(player)
     var collision := CollisionShape3D.new()
     var capsule := CapsuleShape3D.new()
-    capsule.radius = 0.42
-    capsule.height = 1.8
+    capsule.radius = 0.38
+    capsule.height = 1.75
     collision.shape = capsule
     player.add_child(collision)
-    var model := MeshInstance3D.new()
-    var body_mesh := CapsuleMesh.new()
-    body_mesh.radius = 0.42
-    body_mesh.height = 1.8
-    model.mesh = body_mesh
-    model.material_override = _mat(Color("#d2c7a2"))
-    player.add_child(model)
-    var head := MeshInstance3D.new()
-    var head_mesh := SphereMesh.new()
-    head_mesh.radius = 0.23
-    head.mesh = head_mesh
-    head.position = Vector3(0, 0.78, -0.03)
-    head.material_override = _mat(Color("#b98e70"))
-    player.add_child(head)
+    _make_humanoid_visual(player, Color("#647d62"), false, 0)
     camera = Camera3D.new()
     camera.name = "IsometricCamera"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera.size = 24.0
+    camera.size = 21.5
     camera.near = 0.1
     camera.far = 260.0
     add_child(camera)
     _follow_camera()
     camera.make_current()
+
+func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, variant: int) -> void:
+    var torso := MeshInstance3D.new()
+    var torso_mesh := CapsuleMesh.new()
+    torso_mesh.radius = 0.29 if not infected else 0.34
+    torso_mesh.height = 0.92 if not infected else 1.02
+    torso.mesh = torso_mesh
+    torso.position.y = 0.02
+    torso.material_override = _mat(outfit)
+    parent.add_child(torso)
+
+    var head := MeshInstance3D.new()
+    var head_mesh := SphereMesh.new()
+    head_mesh.radius = 0.235 if not infected else 0.25
+    head.mesh = head_mesh
+    head.position = Vector3(0, 0.72, -0.025)
+    head.material_override = _mat(Color("#9b765e") if not infected else Color("#7b8a70"))
+    parent.add_child(head)
+
+    var hair := MeshInstance3D.new()
+    var hair_mesh := SphereMesh.new()
+    hair_mesh.radius = 0.245
+    hair_mesh.height = 0.2
+    hair.mesh = hair_mesh
+    hair.position = Vector3(0, 0.88, 0.015)
+    hair.material_override = _mat(Color("#302c27") if not infected else Color("#39433a"))
+    parent.add_child(hair)
+
+    for side in [-1.0, 1.0]:
+        var arm := MeshInstance3D.new()
+        var arm_mesh := CapsuleMesh.new()
+        arm_mesh.radius = 0.105
+        arm_mesh.height = 0.68
+        arm.mesh = arm_mesh
+        arm.position = Vector3(side * 0.34, 0.02, 0)
+        arm.rotation.z = side * -0.12
+        arm.material_override = _mat(outfit.darkened(0.18))
+        parent.add_child(arm)
+
+        var leg := MeshInstance3D.new()
+        var leg_mesh := CapsuleMesh.new()
+        leg_mesh.radius = 0.13
+        leg_mesh.height = 0.7
+        leg.mesh = leg_mesh
+        leg.position = Vector3(side * 0.16, -0.58, 0)
+        leg.material_override = _mat(Color("#3c3933") if not infected else Color("#4a5148"))
+        parent.add_child(leg)
+
+        var boot := MeshInstance3D.new()
+        var boot_mesh := BoxMesh.new()
+        boot_mesh.size = Vector3(0.24, 0.16, 0.38)
+        boot.mesh = boot_mesh
+        boot.position = Vector3(side * 0.16, -0.91, -0.07)
+        boot.material_override = _mat(Color("#292824"))
+        parent.add_child(boot)
+
+    if not infected:
+        var pack := MeshInstance3D.new()
+        var pack_mesh := BoxMesh.new()
+        pack_mesh.size = Vector3(0.42, 0.48, 0.22)
+        pack.mesh = pack_mesh
+        pack.position = Vector3(0, 0.12, 0.29)
+        pack.material_override = _mat(Color("#514c3d"))
+        parent.add_child(pack)
+        var strap := MeshInstance3D.new()
+        var strap_mesh := BoxMesh.new()
+        strap_mesh.size = Vector3(0.62, 0.12, 0.12)
+        strap.mesh = strap_mesh
+        strap.position = Vector3(0, 0.36, 0.02)
+        strap.material_override = _mat(Color("#b29a69"))
+        parent.add_child(strap)
+    else:
+        var shoulder := MeshInstance3D.new()
+        var shoulder_mesh := SphereMesh.new()
+        shoulder_mesh.radius = 0.22
+        shoulder.mesh = shoulder_mesh
+        shoulder.position = Vector3(0.28 if variant % 2 == 0 else -0.28, 0.28, 0)
+        shoulder.material_override = _mat(outfit.darkened(0.28))
+        parent.add_child(shoulder)
 
 func _follow_camera() -> void:
     if not is_instance_valid(camera) or not is_instance_valid(player):
@@ -477,6 +584,7 @@ func _make_survivors() -> void:
     for i in range(names.size()):
         _spawn_survivor(names[i], roles[i], Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7)), colors[i])
 
+
 func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector3, tint: Color) -> void:
     var npc := CharacterBody3D.new()
     npc.name = survivor_name
@@ -484,21 +592,15 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     add_child(npc)
     var collision := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
-    shape.radius = 0.36
-    shape.height = 1.6
+    shape.radius = 0.34
+    shape.height = 1.65
     collision.shape = shape
     npc.add_child(collision)
-    var model := MeshInstance3D.new()
-    var cm := CapsuleMesh.new()
-    cm.radius = 0.36
-    cm.height = 1.6
-    model.mesh = cm
-    model.material_override = _mat(tint)
-    npc.add_child(model)
+    _make_humanoid_visual(npc, tint, false, 0)
     var label := Label3D.new()
     label.text = survivor_name + " • " + role
     label.position.y = 1.35
-    label.font_size = 30
+    label.font_size = 25
     label.modulate = Color("#f4efdc")
     npc.add_child(label)
     npc.set_meta("role", role)
@@ -735,6 +837,7 @@ func _update_zombies(delta: float) -> void:
             zombie.queue_free()
             zombie_nodes.erase(zombie)
 
+
 func _spawn_zombie() -> void:
     var angle := randf() * TAU
     var spawn_pos := player.global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(28, 42)
@@ -753,18 +856,18 @@ func _spawn_zombie() -> void:
     add_child(zombie)
     var collision := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
-    shape.radius = 0.43
-    shape.height = 1.8
+    shape.radius = 0.4 if type_index != 2 else 0.52
+    shape.height = 1.85 if type_index != 2 else 2.15
     collision.shape = shape
     zombie.add_child(collision)
-    var model := MeshInstance3D.new()
-    var mesh := CapsuleMesh.new()
-    mesh.radius = 0.43
-    mesh.height = 1.8
-    model.mesh = mesh
     var zombie_colors := [Color("#71806a"), Color("#b7a45d"), Color("#554b48"), Color("#8abbd0")]
-    model.material_override = _mat(zombie_colors[type_index])
-    zombie.add_child(model)
+    _make_humanoid_visual(zombie, zombie_colors[type_index], true, type_index)
+    if type_index == 1:
+        zombie.scale = Vector3(0.88, 0.92, 0.88)
+    elif type_index == 2:
+        zombie.scale = Vector3(1.28, 1.22, 1.28)
+    elif type_index == 3:
+        zombie.scale = Vector3(1.04, 1.08, 1.04)
     zombie_nodes.append(zombie)
     _say("Something is moving in the dark...")
 
