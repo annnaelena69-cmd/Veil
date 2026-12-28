@@ -41,6 +41,8 @@ var attack_cooldown := 0.0
 var zombie_spawn_timer := 10.0
 var day_number := 1
 var night_was_active := false
+var builder_progress := 0
+var farm_timer := 0.0
 
 func _ready() -> void:
     randomize()
@@ -57,6 +59,7 @@ func _process(delta: float) -> void:
     _update_survivors(delta)
     _update_zombies(delta)
     _update_survival(delta)
+    _update_farms(delta)
     _update_day_night(delta)
     gather_cooldown = maxf(0.0, gather_cooldown - delta)
     attack_cooldown = maxf(0.0, attack_cooldown - delta)
@@ -214,7 +217,7 @@ func _make_player() -> void:
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
     camera.size = 30.0
     camera.position = Vector3(0, 21, 21)
-    camera.rotation_degrees = Vector3(-45, 0, 0)
+    camera.rotation_degrees = Vector3(45, 0, 0)
     camera.current = true
     player.add_child(camera)
 
@@ -323,6 +326,8 @@ func _update_survivors(delta: float) -> void:
         var think := float(npc.get_meta("think")) - delta
         var target: Vector3 = npc.get_meta("target")
         if think <= 0.0 or npc.position.distance_to(target) < 1.2:
+            if npc.position.distance_to(target) < 1.5:
+                _complete_npc_work(npc, String(npc.get_meta("role")))
             if energy < 18.0:
                 npc.set_meta("state", "Resting")
                 target = Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
@@ -345,6 +350,35 @@ func _update_survivors(delta: float) -> void:
             npc.move_and_slide()
         if float(npc.get_meta("hunger")) < 10.0:
             npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
+
+func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
+    match role:
+        "Gatherer":
+            wood += 1
+        "Forager":
+            food += 1
+        "Builder":
+            builder_progress += 1
+            if builder_progress >= 3 and wood >= 2 and stone >= 1:
+                wood -= 2
+                stone -= 1
+                builder_progress = 0
+                var fence := Node3D.new()
+                fence.position = Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
+                add_child(fence)
+                _build_structure_mesh(fence, "Fence", false)
+                built_nodes.append(fence)
+        "Medic":
+            if float(npc.get_meta("health")) < 100.0:
+                npc.set_meta("health", minf(100.0, float(npc.get_meta("health")) + 2.0))
+
+func _update_farms(delta: float) -> void:
+    farm_timer += delta
+    if farm_timer >= 35.0:
+        farm_timer = 0.0
+        for structure in built_nodes:
+            if structure.has_meta("kind") and String(structure.get_meta("kind")) == "Farm":
+                food += 2
 
 func _survivor_work_target(role: String) -> Vector3:
     match role:
@@ -502,6 +536,7 @@ func _place_build() -> void:
     root.rotation.y = build_rotation
     add_child(root)
     _build_structure_mesh(root, kind, false)
+    root.set_meta("kind", kind)
     built_nodes.append(root)
     _say(kind + " constructed. Your settlement is growing.")
     if is_instance_valid(build_preview):
