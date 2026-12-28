@@ -402,6 +402,13 @@ func _save_game() -> void:
     for item in poi_nodes:
         outposts_saved.append({"looted": bool(item.looted)})
     cfg.set_value("world", "outpost_states", outposts_saved)
+    _enforce_storage_capacity()
+    cfg.set_value("world", "wood", wood)
+    cfg.set_value("world", "stone", stone)
+    cfg.set_value("world", "food", food)
+    cfg.set_value("world", "planks", planks)
+    cfg.set_value("world", "water", water)
+    cfg.set_value("world", "fuel", fuel)
     var err: Error = cfg.save(SAVE_PATH)
     _say("Game saved." if err == OK else "Save failed: %s" % error_string(err))
 
@@ -446,6 +453,7 @@ func _load_game() -> void:
     player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
     player_health = float(cfg.get_value("player", "health", 100.0))
     player_hunger = float(cfg.get_value("player", "hunger", 100.0))
+    _enforce_storage_capacity()
     for n in built_nodes:
         if is_instance_valid(n): n.queue_free()
     built_nodes.clear()
@@ -1959,6 +1967,7 @@ func _update_production(delta: float) -> void:
         water += purifier_output
     if generator_count > 0 and fuel > 0:
         fuel = maxi(0, fuel - generator_count)
+    _enforce_storage_capacity()
     _refresh_hud()
 
 func _update_farms(delta: float) -> void:
@@ -1981,6 +1990,8 @@ func _update_farms(delta: float) -> void:
         food += farm_output
         food += greenhouse_output
         food += animal_pen_count
+        _enforce_storage_capacity()
+        _refresh_hud()
 
 func _resource_work_target(kind: String) -> Vector3:
     var best_index := -1
@@ -3275,9 +3286,43 @@ func _talk() -> void:
 func _update_hud() -> void:
     pass
 
+func _storage_capacity() -> int:
+    var capacity := 120
+    for structure in built_nodes:
+        if is_instance_valid(structure) and String(structure.get_meta("kind", "")) in ["Storage", "Warehouse"]:
+            capacity += 80 * clampi(int(structure.get_meta("level", 1)), 1, 3)
+    return capacity
+
+
+func _enforce_storage_capacity() -> void:
+    var capacity := _storage_capacity()
+    var total := wood + stone + food + planks + water + fuel
+    if total <= capacity:
+        return
+    var overflow := total - capacity
+    var reduction := mini(overflow, fuel)
+    fuel -= reduction
+    overflow -= reduction
+    reduction = mini(overflow, water)
+    water -= reduction
+    overflow -= reduction
+    reduction = mini(overflow, food)
+    food -= reduction
+    overflow -= reduction
+    reduction = mini(overflow, wood)
+    wood -= reduction
+    overflow -= reduction
+    reduction = mini(overflow, stone)
+    stone -= reduction
+    overflow -= reduction
+    reduction = mini(overflow, planks)
+    planks -= reduction
+    _say("Warehouse full. Excess supplies were lost; build or upgrade Storage.")
+
+
 func _refresh_hud() -> void:
     if hud:
-        hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d  WATER %d  FUEL %d" % [wood, stone, food, planks, water, fuel]
+        hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d  WATER %d  FUEL %d  STORAGE %d/%d" % [wood, stone, food, planks, water, fuel, wood + stone + food + planks + water + fuel, _storage_capacity()]
         var outpost_population := 0
         for colony in remote_colonies:
             outpost_population += int(colony.get("population", 0))
