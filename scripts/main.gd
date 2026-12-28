@@ -1405,9 +1405,17 @@ func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
         roof_color.a = 0.48
     match kind:
         "House":
+            _box(root, Vector3(0, 0.12, 0), Vector3(4.0, 0.24, 3.5), _alpha_color("#655b4d", 0.55 if ghost else 1.0))
             _box(root, Vector3(0, 1.0, 0), Vector3(3.8, 2.0, 3.2), wood_color)
-            _box(root, Vector3(0, 2.2, 0), Vector3(4.2, 0.35, 3.6), roof_color)
-            _box(root, Vector3(0, 0.8, -1.64), Vector3(0.9, 1.5, 0.08), _alpha_color("#352c25", 0.6 if ghost else 1.0))
+            _box(root, Vector3(0, 2.2, 0), Vector3(4.35, 0.34, 3.72), roof_color)
+            _box(root, Vector3(0, 2.42, 0), Vector3(4.05, 0.12, 0.18), _alpha_color("#332d27", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 0.8, -1.64), Vector3(0.82, 1.5, 0.08), _alpha_color("#352c25", 0.6 if ghost else 1.0))
+            for x in [-1.12, 1.12]:
+                _box(root, Vector3(x, 1.28, -1.66), Vector3(0.62, 0.62, 0.08), _alpha_color("#9fc1c0", 0.55 if ghost else 1.0))
+                _box(root, Vector3(x, 1.28, -1.72), Vector3(0.08, 0.72, 0.05), _alpha_color("#493c30", 0.55 if ghost else 1.0))
+            _box(root, Vector3(-1.9, 1.0, 0), Vector3(0.12, 2.05, 3.25), _alpha_color("#59412f", 0.55 if ghost else 1.0))
+            _box(root, Vector3(1.9, 1.0, 0), Vector3(0.12, 2.05, 3.25), _alpha_color("#59412f", 0.55 if ghost else 1.0))
+            _box(root, Vector3(1.25, 2.65, 0.85), Vector3(0.42, 0.85, 0.42), _alpha_color("#6e6255", 0.55 if ghost else 1.0))
         "Fence":
             _box(root, Vector3(0, 0.8, 0), Vector3(3.6, 1.6, 0.28), wood_color)
             for x in [-1.5, 0.0, 1.5]:
@@ -1431,9 +1439,23 @@ func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
         "Well":
             _box(root, Vector3(0, 0.5, 0), Vector3(1.8, 1.0, 1.8), wood_color)
             _box(root, Vector3(0, 1.6, 0), Vector3(2.2, 0.15, 0.15), roof_color)
-        "Clinic", "Barracks", "Greenhouse", "Kitchen":
+        "Clinic":
+            _box(root, Vector3(0, 1.0, 0), Vector3(4.0, 2.0, 3.6), _alpha_color("#c5c7b7", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 2.15, 0), Vector3(4.3, 0.3, 3.9), roof_color)
+            _box(root, Vector3(0, 1.35, -1.86), Vector3(0.95, 0.18, 0.08), _alpha_color("#b84a45", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 1.35, -1.86), Vector3(0.18, 0.7, 0.08), _alpha_color("#b84a45", 0.55 if ghost else 1.0))
+        "Barracks", "Kitchen":
             _box(root, Vector3(0, 1.0, 0), Vector3(4.0, 2.0, 3.6), wood_color)
             _box(root, Vector3(0, 2.15, 0), Vector3(4.3, 0.3, 3.9), roof_color)
+            for x in [-1.2, 1.2]:
+                _box(root, Vector3(x, 1.25, -1.86), Vector3(0.62, 0.62, 0.08), _alpha_color("#9fc1c0", 0.55 if ghost else 1.0))
+        "Greenhouse":
+            _box(root, Vector3(0, 0.12, 0), Vector3(4.0, 0.24, 3.6), wood_color)
+            for x in [-1.8, 1.8]:
+                _box(root, Vector3(x, 1.15, 0), Vector3(0.12, 2.1, 3.6), _alpha_color("#9fc9bf", 0.34 if ghost else 0.48))
+            for z in [-1.8, 1.8]:
+                _box(root, Vector3(0, 1.15, z), Vector3(3.6, 2.1, 0.12), _alpha_color("#9fc9bf", 0.34 if ghost else 0.48))
+            _box(root, Vector3(0, 2.25, 0), Vector3(3.8, 0.12, 3.8), _alpha_color("#a7c8b5", 0.4 if ghost else 0.62))
         "Gate", "Wall":
             _box(root, Vector3(0, 1.1, 0), Vector3(4.0, 2.2, 0.35), wood_color)
         "RadioTower":
