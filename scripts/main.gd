@@ -2131,12 +2131,19 @@ func _update_zombies(delta: float) -> void:
             zombie.move_and_slide()
             zombie.look_at(Vector3(target_pos.x, zombie.global_position.y, target_pos.z), Vector3.UP)
         elif zombie.global_position.distance_to(player.global_position) < 1.8:
-            var defense := 0.0
-            for structure in built_nodes:
-                if String(structure.get_meta("kind", "")) == "Watchtower" and structure.global_position.distance_to(zombie.global_position) < 16.0:
-                    defense = 0.45
-                    break
-            player_health = maxf(0.0, player_health - delta * float(zombie.get_meta("damage", 7.0)) * (1.0 - defense))
+            # Telegraph each attack and apply damage on a cooldown instead of draining
+            # player health every rendered frame.
+            var hit_timer := maxf(0.0, float(zombie.get_meta("attack_cooldown", 0.0)) - delta)
+            zombie.set_meta("attack_cooldown", hit_timer)
+            if hit_timer <= 0.0:
+                var defense := 0.0
+                for structure in built_nodes:
+                    if String(structure.get_meta("kind", "")) == "Watchtower" and structure.global_position.distance_to(zombie.global_position) < 16.0:
+                        defense = 0.45
+                        break
+                player_health = maxf(0.0, player_health - float(zombie.get_meta("damage", 7.0)) * (1.0 - defense))
+                zombie.set_meta("attack_cooldown", 1.35 if zombie_type == "Brute" else 1.0)
+                zombie.set_meta("attack_phase", 0.42)
         elif nearest_npc and nearest_d < 1.8:
             var hit_timer := maxf(0.0, float(zombie.get_meta("attack_cooldown", 0.0)) - delta)
             zombie.set_meta("attack_cooldown", hit_timer)
@@ -2152,18 +2159,21 @@ func _update_zombies(delta: float) -> void:
                     nearest_npc.queue_free()
 
         var attacking := player_distance < 1.9 or (nearest_npc != null and nearest_d < 1.9)
-        var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (6.4 if moving else (4.0 if attacking else 1.8))
+        var attack_phase := maxf(0.0, float(zombie.get_meta("attack_phase", 0.0)) - delta)
+        zombie.set_meta("attack_phase", attack_phase)
+        var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (7.2 if moving else (5.2 if attacking else 1.8))
         zombie.set_meta("anim_time", anim_time)
         var swing := sin(anim_time) * (0.58 if moving else 0.12)
         var arm_l := zombie.get_node_or_null("ZombieArmL") as Node3D
         var arm_r := zombie.get_node_or_null("ZombieArmR") as Node3D
         var leg_l := zombie.get_node_or_null("ZombieLegL") as Node3D
         var leg_r := zombie.get_node_or_null("ZombieLegR") as Node3D
-        if arm_l: arm_l.rotation.x = (-1.0 if attacking else -0.7) + swing
-        if arm_r: arm_r.rotation.x = (-1.0 if attacking else -0.7) - swing
+        var strike := sin((1.0 - attack_phase / 0.42) * PI) if attack_phase > 0.0 else 0.0
+        if arm_l: arm_l.rotation.x = (-1.0 if attacking else -0.7) + swing - strike * 0.62
+        if arm_r: arm_r.rotation.x = (-1.0 if attacking else -0.7) - swing - strike * 0.62
         if attacking:
-            if arm_l: arm_l.rotation.z = -0.28 + sin(anim_time * 2.0) * 0.08
-            if arm_r: arm_r.rotation.z = 0.28 - sin(anim_time * 2.0) * 0.08
+            if arm_l: arm_l.rotation.z = -0.28 - strike * 0.12 + sin(anim_time * 2.0) * 0.08
+            if arm_r: arm_r.rotation.z = 0.28 + strike * 0.12 - sin(anim_time * 2.0) * 0.08
         else:
             if arm_l: arm_l.rotation.z = 0.0
             if arm_r: arm_r.rotation.z = 0.0
@@ -2171,7 +2181,12 @@ func _update_zombies(delta: float) -> void:
         if leg_r: leg_r.rotation.x = -swing * 0.7
         var torso := zombie.get_node_or_null("ZombieTorso") as Node3D
         if torso:
-            torso.rotation.z = 0.18 + sin(anim_time * 0.5) * 0.055
+            torso.rotation.z = 0.18 + sin(anim_time * 0.5) * 0.055 - strike * 0.11
+            torso.rotation.x = strike * 0.16
+        # A short forward body lean gives each hit a readable wind-up/impact.
+        var impact_root := zombie.get_node_or_null("CombatLean") as Node3D
+        if impact_root:
+            impact_root.rotation.x = -strike * 0.08
         zombie.position.y = float(zombie.get_meta("base_y", 0.95)) + absf(sin(anim_time * 0.5)) * (0.035 if moving else 0.012)
 
         var zombie_rig := zombie.get_node_or_null("ProceduralRig") as Skeleton3D
@@ -2576,6 +2591,8 @@ func _interact_building() -> void:
     inside_building = nearest
     interior_return_position = player.global_position
     inside_building.visible = false
+    # Interior dressing varies by building role so entering a facility is more
+    # than a generic empty room.
     interior_root = Node3D.new()
     interior_root.name = "BuildingInterior"
     interior_root.global_position = nearest.global_position
@@ -2588,6 +2605,26 @@ func _interact_building() -> void:
     _box(interior_root, Vector3(-1.8, 0.55, -1.5), Vector3(1.6, 0.8, 0.9), Color("#72513a"))
     _box(interior_root, Vector3(1.6, 0.4, 1.2), Vector3(1.5, 0.6, 0.8), Color("#76634a"))
     _box(interior_root, Vector3(0, 1.0, 2.2), Vector3(1.0, 1.9, 0.12), Color("#33291f"))
+    # Reusable furnishing set: shelves, storage crates, lights and role-specific
+    # workstations make interiors visually distinct and readable.
+    _box(interior_root, Vector3(-2.65, 1.0, -1.8), Vector3(0.42, 1.8, 1.5), Color("#4b3829"))
+    _box(interior_root, Vector3(-2.65, 1.65, -1.8), Vector3(0.5, 0.08, 1.55), Color("#92704b"))
+    _box(interior_root, Vector3(-2.65, 0.95, -1.8), Vector3(0.5, 0.08, 1.55), Color("#92704b"))
+    _box(interior_root, Vector3(2.55, 0.55, -1.75), Vector3(0.85, 0.75, 0.8), Color("#65503a"))
+    _box(interior_root, Vector3(0.0, 2.72, 0.0), Vector3(0.22, 0.22, 0.22), Color("#e5c58a"))
+    if building_kind in ["Workshop", "LumberMill", "Garage", "Armory"]:
+        _box(interior_root, Vector3(0.9, 0.62, -1.0), Vector3(1.9, 0.18, 1.0), Color("#594735"))
+        _box(interior_root, Vector3(0.9, 1.05, -1.0), Vector3(0.18, 0.72, 0.18), Color("#a68a5d"))
+        _box(interior_root, Vector3(1.5, 0.95, -1.0), Vector3(0.42, 0.52, 0.42), Color("#68716a"))
+    elif building_kind in ["Clinic", "Hospital"]:
+        _box(interior_root, Vector3(0.9, 0.38, -1.0), Vector3(2.0, 0.28, 0.9), Color("#d1d0c2"))
+        _box(interior_root, Vector3(0.9, 0.68, -1.0), Vector3(0.12, 0.18, 0.9), Color("#b94d48"))
+    elif building_kind in ["House", "Barracks", "SnowShelter"]:
+        _box(interior_root, Vector3(1.5, 0.38, -1.0), Vector3(1.8, 0.32, 1.0), Color("#7b6046"))
+        _box(interior_root, Vector3(1.5, 0.62, -1.0), Vector3(1.7, 0.12, 0.92), Color("#b8a58a"))
+    elif building_kind in ["Kitchen", "Market"]:
+        _box(interior_root, Vector3(0.8, 0.62, -1.0), Vector3(1.8, 0.22, 0.85), Color("#6d5138"))
+        _box(interior_root, Vector3(0.8, 0.95, -1.0), Vector3(0.7, 0.5, 0.12), Color("#8b5140"))
     player.global_position = nearest.global_position + Vector3(0, 0.95, 1.8)
     _say("Entered %s. Press INTERACT to exit." % String(nearest.get_meta("kind", "building")))
 
