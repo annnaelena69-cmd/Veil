@@ -729,7 +729,8 @@ func _make_ground_cover() -> void:
     multi.use_colors = true
     multi.mesh = grass_mesh
     var region_counts := [2600, 800, 650, 3200, 700, 2200]
-    var quality_scale := [0.45, 0.8, 1.0][clampi(graphics_quality, 0, 2)]
+    var quality_levels: Array[float] = [0.45, 0.8, 1.0]
+    var quality_scale: float = quality_levels[clampi(graphics_quality, 0, 2)]
     var blade_count := int(float(region_counts[region_index]) * quality_scale)
     multi.instance_count = blade_count
     cover.multimesh = multi
