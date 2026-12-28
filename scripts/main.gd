@@ -453,7 +453,6 @@ func _load_game() -> void:
     player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
     player_health = float(cfg.get_value("player", "health", 100.0))
     player_hunger = float(cfg.get_value("player", "hunger", 100.0))
-    _enforce_storage_capacity()
     for n in built_nodes:
         if is_instance_valid(n): n.queue_free()
     built_nodes.clear()
@@ -468,6 +467,7 @@ func _load_game() -> void:
         root.set_meta("integrity", clampf(float(data.get("integrity", 100.0)), 0.0, 100.0))
         _apply_structure_level(root)
         built_nodes.append(root)
+    _enforce_storage_capacity()
     for n in npc_nodes:
         if is_instance_valid(n): n.queue_free()
     npc_nodes.clear()
