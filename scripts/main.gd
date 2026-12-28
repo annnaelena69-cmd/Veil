@@ -796,6 +796,162 @@ func _survivor_work_target(role: String) -> Vector3:
             return Vector3(randf_range(-6, 6), 0.95, randf_range(-6, 6))
 
 
+
+func _spawn_zombie() -> void:
+    if not is_instance_valid(player):
+        return
+    var angle := randf() * TAU
+    var spawn_pos := player.global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(28.0, 42.0)
+    spawn_pos.x = clampf(spawn_pos.x, -WORLD_RADIUS + 4.0, WORLD_RADIUS - 4.0)
+    spawn_pos.z = clampf(spawn_pos.z, -WORLD_RADIUS + 4.0, WORLD_RADIUS - 4.0)
+    var zombie := CharacterBody3D.new()
+    var type_index := randi_range(0, ZOMBIE_TYPES.size() - 1)
+    if season_index != 3:
+        type_index = randi_range(0, 2)
+    zombie.name = ZOMBIE_TYPES[type_index]
+    zombie.position = Vector3(spawn_pos.x, 0.95, spawn_pos.z)
+    zombie.set_meta("zombie_type", ZOMBIE_TYPES[type_index])
+    zombie.set_meta("move_speed", [1.5, 2.8, 0.85, 1.9][type_index])
+    zombie.set_meta("damage", [5.0, 3.0, 11.0, 7.0][type_index])
+    zombie.set_meta("anim_time", randf() * TAU)
+    zombie.set_meta("base_y", 0.95)
+    add_child(zombie)
+    var collision := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.radius = 0.58 if type_index == 2 else 0.4
+    shape.height = 2.25 if type_index == 2 else 1.85
+    collision.shape = shape
+    zombie.add_child(collision)
+    _make_zombie_visual(zombie, type_index)
+    if type_index == 1:
+        zombie.scale = Vector3(0.88, 0.94, 0.88)
+    elif type_index == 2:
+        zombie.scale = Vector3(1.3, 1.25, 1.3)
+    elif type_index == 3:
+        zombie.scale = Vector3(1.05, 1.1, 1.05)
+    zombie_nodes.append(zombie)
+    _say("A hostile presence is approaching...")
+
+func _zombie_part(parent: Node3D, mesh: Mesh, part_name: String, pos: Vector3, material: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+    var part := MeshInstance3D.new()
+    part.name = part_name
+    part.mesh = mesh
+    part.position = pos
+    part.rotation = rot
+    part.material_override = material
+    parent.add_child(part)
+    return part
+
+func _zombie_glow(color: Color) -> StandardMaterial3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.emission_enabled = true
+    material.emission = color
+    material.emission_energy_multiplier = 1.35
+    material.roughness = 0.35
+    return material
+
+func _make_zombie_visual(parent: Node3D, variant: int) -> void:
+    var skin_colors := [Color("#65745d"), Color("#89906a"), Color("#4e514b"), Color("#7896a5")]
+    var cloth_colors := [Color("#393c36"), Color("#51463b"), Color("#343b3d"), Color("#3f5968")]
+    var skin := _mat(skin_colors[variant])
+    var cloth := _mat(cloth_colors[variant])
+    var dark := _mat(Color("#242824"))
+    var torn := _mat(Color("#77766a") if variant != 3 else Color("#a4c4d1"))
+
+    var torso_mesh := CapsuleMesh.new()
+    torso_mesh.radius = 0.34 if variant != 2 else 0.46
+    torso_mesh.height = 1.08 if variant != 2 else 1.22
+    _zombie_part(parent, torso_mesh, "ZombieTorso", Vector3(0, 0.02, 0.06), cloth, Vector3(0.18, 0, 0))
+    var chest_mesh := BoxMesh.new()
+    chest_mesh.size = Vector3(0.48, 0.17, 0.12)
+    _zombie_part(parent, chest_mesh, "TornChest", Vector3(0, 0.24, -0.29), torn, Vector3(0, 0, -0.12))
+    var belt_mesh := BoxMesh.new()
+    belt_mesh.size = Vector3(0.54, 0.1, 0.34)
+    _zombie_part(parent, belt_mesh, "RaggedBelt", Vector3(0, -0.39, 0.02), dark)
+
+    var neck_mesh := CylinderMesh.new()
+    neck_mesh.top_radius = 0.13
+    neck_mesh.bottom_radius = 0.18
+    neck_mesh.height = 0.3
+    _zombie_part(parent, neck_mesh, "ZombieNeck", Vector3(0, 0.62, 0.04), skin)
+    var head_mesh := SphereMesh.new()
+    head_mesh.radius = 0.26 if variant != 2 else 0.3
+    head_mesh.height = 0.68
+    _zombie_part(parent, head_mesh, "ZombieHead", Vector3(0, 0.86, -0.06), skin, Vector3(0.12, 0, -0.1))
+    var brow_mesh := BoxMesh.new()
+    brow_mesh.size = Vector3(0.46, 0.12, 0.16)
+    _zombie_part(parent, brow_mesh, "HeavyBrow", Vector3(0, 0.94, -0.265), dark, Vector3(0, 0, -0.08))
+    var eye_mesh := SphereMesh.new()
+    eye_mesh.radius = 0.047
+    var eye_material := _zombie_glow(Color("#c6d58a") if variant != 3 else Color("#9beaff"))
+    _zombie_part(parent, eye_mesh, "EyeL", Vector3(-0.105, 0.87, -0.285), eye_material)
+    _zombie_part(parent, eye_mesh, "EyeR", Vector3(0.105, 0.87, -0.285), eye_material)
+    var mouth_mesh := BoxMesh.new()
+    mouth_mesh.size = Vector3(0.2, 0.075, 0.035)
+    _zombie_part(parent, mouth_mesh, "ShadowMouth", Vector3(0, 0.68, -0.29), dark)
+
+    for side in [-1.0, 1.0]:
+        var arm_pivot := Node3D.new()
+        arm_pivot.name = "ZombieArmL" if side < 0 else "ZombieArmR"
+        arm_pivot.position = Vector3(side * 0.36, 0.34, 0.02)
+        parent.add_child(arm_pivot)
+        var arm_mesh := CapsuleMesh.new()
+        arm_mesh.radius = 0.115 if variant != 2 else 0.16
+        arm_mesh.height = 0.78 if variant != 2 else 0.92
+        _zombie_part(arm_pivot, arm_mesh, "ArmMesh", Vector3(0, -0.34, 0), skin, Vector3(0.12, 0, side * 0.14))
+        var sleeve_mesh := BoxMesh.new()
+        sleeve_mesh.size = Vector3(0.28, 0.28, 0.29)
+        _zombie_part(arm_pivot, sleeve_mesh, "TornSleeve", Vector3(0, -0.12, 0), cloth, Vector3(0, 0, side * 0.12))
+        var hand_mesh := SphereMesh.new()
+        hand_mesh.radius = 0.13
+        _zombie_part(arm_pivot, hand_mesh, "Hand", Vector3(0, -0.76, -0.02), skin)
+
+        var leg_pivot := Node3D.new()
+        leg_pivot.name = "ZombieLegL" if side < 0 else "ZombieLegR"
+        leg_pivot.position = Vector3(side * 0.17, -0.47, 0.02)
+        parent.add_child(leg_pivot)
+        var leg_mesh := CapsuleMesh.new()
+        leg_mesh.radius = 0.14
+        leg_mesh.height = 0.7
+        _zombie_part(leg_pivot, leg_mesh, "LegMesh", Vector3(0, -0.31, 0), skin)
+        var boot_mesh := BoxMesh.new()
+        boot_mesh.size = Vector3(0.25, 0.16, 0.38)
+        _zombie_part(leg_pivot, boot_mesh, "Boot", Vector3(0, -0.65, -0.08), dark)
+
+    if variant == 1:
+        var hood_mesh := SphereMesh.new()
+        hood_mesh.radius = 0.31
+        hood_mesh.height = 0.34
+        _zombie_part(parent, hood_mesh, "RunnerHood", Vector3(0, 1.02, 0.04), dark)
+        var scarf_mesh := BoxMesh.new()
+        scarf_mesh.size = Vector3(0.52, 0.12, 0.12)
+        _zombie_part(parent, scarf_mesh, "RunnerScarf", Vector3(0, 0.43, -0.24), torn)
+    elif variant == 2:
+        var shoulder_mesh := SphereMesh.new()
+        shoulder_mesh.radius = 0.3
+        _zombie_part(parent, shoulder_mesh, "BruteShoulderL", Vector3(-0.39, 0.48, 0.02), torn)
+        _zombie_part(parent, shoulder_mesh, "BruteShoulderR", Vector3(0.39, 0.48, 0.02), torn)
+        var armor_mesh := BoxMesh.new()
+        armor_mesh.size = Vector3(0.82, 0.28, 0.22)
+        _zombie_part(parent, armor_mesh, "BruteScrapArmor", Vector3(0, 0.24, -0.32), dark)
+    elif variant == 3:
+        for i in range(5):
+            var shard := MeshInstance3D.new()
+            var shard_mesh := PrismMesh.new()
+            shard_mesh.size = Vector3(0.22, 0.48, 0.2)
+            shard.mesh = shard_mesh
+            shard.name = "IceSpine" + str(i)
+            shard.position = Vector3(-0.28 + i * 0.14, 0.35 + (i % 2) * 0.12, 0.28)
+            shard.rotation_degrees = Vector3(-18, 0, float(i * 9 - 18))
+            shard.material_override = _zombie_glow(Color("#8bcde0"))
+            parent.add_child(shard)
+        var frost_crown := SphereMesh.new()
+        frost_crown.radius = 0.29
+        frost_crown.height = 0.18
+        _zombie_part(parent, frost_crown, "FrostCrown", Vector3(0, 1.12, 0.02), _zombie_glow(Color("#8bcde0")))
+
+
 func _update_zombies(delta: float) -> void:
     var night := _is_night()
     if night:
