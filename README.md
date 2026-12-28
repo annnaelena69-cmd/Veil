@@ -5,7 +5,9 @@ VEIL is an original 3D isometric survival-colony prototype made with Godot 4.4. 
 ## Current gameplay systems
 - Orthographic 3D isometric camera and touch movement
 - Large procedural forest valley with seven distant supply outposts
-- Five named survivors with roles, hunger, energy, health, and autonomous movement
+- Recruitable survivors at marked outposts; recruitment costs 3 food and requires available housing
+- Colony housing capacity starts at 5 and increases by 2 for each constructed house
+- Survivors have names, roles, hunger, energy, health, and autonomous movement
 - Survivor work simulation: gatherers add wood, foragers add food, builders gradually construct camp fences, and medics restore survivor health
 - Player health and hunger, food consumption, and a day/night cycle
 - Nighttime infected that approach the player and survivors
@@ -27,6 +29,7 @@ VEIL is an original 3D isometric survival-colony prototype made with Godot 4.4. 
 - ATTACK: fend off a nearby infected.
 - SCAVENGE: search a marked outpost when close.
 - JOB: cycle the first survivor's work role.
+- RECRUIT: rescue a survivor at a marked outpost; requires 3 food and free housing.
 
 ## Build
 The GitHub Actions workflow `.github/workflows/android-arm64.yml` exports a debug APK for ARM64 only. It verifies Godot 4.4.1 export templates, Java 17, Android SDK/NDK, and uploads the APK artifact.
