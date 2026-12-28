@@ -21,6 +21,13 @@ var wood := 12
 var stone := 8
 var food := 8
 var planks := 0
+var water := 30
+var fuel := 6
+var colony_temperature := 18.0
+var production_timer := 0.0
+var inside_building: Node3D
+var interior_root: Node3D
+var interior_return_position := Vector3.ZERO
 var player_health := 100.0
 var player_hunger := 100.0
 var day_clock := 75.0
@@ -80,6 +87,8 @@ func _process(delta: float) -> void:
     _update_survivors(delta)
     _update_zombies(delta)
     _update_survival(delta)
+    _update_colony_needs(delta)
+    _update_production(delta)
     _update_farms(delta)
     _update_day_night(delta)
     _update_seasonal_effects(delta)
@@ -171,6 +180,9 @@ func _new_game() -> void:
     stone = 8
     food = 8
     planks = 0
+    water = 30
+    fuel = 6
+    colony_temperature = 18.0
     player_health = 100.0
     player_hunger = 100.0
     day_number = 1
@@ -263,6 +275,10 @@ func _save_game() -> void:
     cfg.set_value("world", "stone", stone)
     cfg.set_value("world", "food", food)
     cfg.set_value("world", "planks", planks)
+    cfg.set_value("world", "water", water)
+    cfg.set_value("world", "fuel", fuel)
+    cfg.set_value("world", "temperature", colony_temperature)
+    cfg.set_value("world", "production_timer", production_timer)
     cfg.set_value("world", "day", day_number)
     cfg.set_value("world", "clock", day_clock)
     cfg.set_value("world", "season", season_index)
@@ -291,6 +307,10 @@ func _load_game() -> void:
     stone = int(cfg.get_value("world", "stone", 8))
     food = int(cfg.get_value("world", "food", 8))
     planks = int(cfg.get_value("world", "planks", 0))
+    water = int(cfg.get_value("world", "water", 30))
+    fuel = int(cfg.get_value("world", "fuel", 6))
+    colony_temperature = float(cfg.get_value("world", "temperature", 18.0))
+    production_timer = float(cfg.get_value("world", "production_timer", 0.0))
     day_number = int(cfg.get_value("world", "day", 1))
     day_clock = float(cfg.get_value("world", "clock", 75.0))
     season_index = int(cfg.get_value("world", "season", 0))
@@ -811,7 +831,7 @@ func _follow_camera() -> void:
 
 func _make_survivors() -> void:
     var names := ["Mira", "Jonas", "Rafi", "Nara", "Dimas"]
-    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
+    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic", "WaterCarrier", "Cook", "Lumberjack"]
     var colors := [Color("#8b9d78"), Color("#9b806b"), Color("#7c8eaa"), Color("#b08c68"), Color("#8d879d")]
     for i in range(names.size()):
         _spawn_survivor(names[i], roles[i], Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7)), colors[i])
@@ -839,6 +859,7 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     npc.set_meta("hunger", randf_range(65.0, 100.0))
     npc.set_meta("energy", randf_range(65.0, 100.0))
     npc.set_meta("health", 100.0)
+    npc.set_meta("thirst", randf_range(72.0, 100.0))
     npc.set_meta("target", spawn_position)
     npc.set_meta("think", randf_range(1.0, 3.0))
     npc.set_meta("state", "Working")
@@ -876,7 +897,13 @@ func _recruit_survivor() -> void:
     _say(new_name + " joined your colony. Population: %d/%d" % [npc_nodes.size(), population_limit])
 
 func _make_points_of_interest() -> void:
-    pass
+    var sites := [
+        Vector3(-48, 0, -38), Vector3(54, 0, -44), Vector3(-68, 0, 52),
+        Vector3(72, 0, 38), Vector3(12, 0, -82), Vector3(-18, 0, 88),
+        Vector3(92, 0, -8), Vector3(-96, 0, 4)
+    ]
+    for i in range(sites.size()):
+        _make_ruin(sites[i], i)
 
 
 func _make_hud() -> void:
@@ -908,12 +935,12 @@ func _make_hud() -> void:
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
 
-    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "MENU"]
-    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _show_main_menu]
+    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU"]
+    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu]
     for i in range(captions.size()):
-        var column := i % 6
-        var row := int(i / 6)
-        _add_button(layer, captions[i], Vector2(-614 + column * 102, -88 + row * 42), Vector2(98, 36), actions[i])
+        var column := i % 7
+        var row := int(i / 7)
+        _add_button(layer, captions[i], Vector2(-628 + column * 90, -88 + row * 42), Vector2(86, 36), actions[i])
 
 
 func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_size: Vector2, action: Callable) -> void:
@@ -1592,6 +1619,44 @@ func _scavenge() -> void:
     _say("Scavenged " + String(poi_nodes[best].name) + ". Supplies recovered!")
 
 
+func _interact_building() -> void:
+    if is_instance_valid(interior_root):
+        if is_instance_valid(inside_building):
+            inside_building.visible = true
+        player.global_position = interior_return_position
+        interior_root.queue_free()
+        interior_root = null
+        inside_building = null
+        _say("You left the building.")
+        return
+    var nearest: Node3D = null
+    var nearest_distance := 6.0
+    for structure in built_nodes:
+        var distance := player.global_position.distance_to(structure.global_position)
+        if distance < nearest_distance:
+            nearest = structure
+            nearest_distance = distance
+    if nearest == null:
+        _say("Move closer to a building to enter it.")
+        return
+    inside_building = nearest
+    interior_return_position = player.global_position
+    inside_building.visible = false
+    interior_root = Node3D.new()
+    interior_root.name = "BuildingInterior"
+    interior_root.global_position = nearest.global_position
+    add_child(interior_root)
+    _box(interior_root, Vector3(0, 0.05, 0), Vector3(7.0, 0.16, 6.0), Color("#8b775e"))
+    _box(interior_root, Vector3(0, 1.5, -3.0), Vector3(7.0, 3.0, 0.18), Color("#594737"))
+    _box(interior_root, Vector3(-3.5, 1.5, 0), Vector3(0.18, 3.0, 6.0), Color("#594737"))
+    _box(interior_root, Vector3(3.5, 1.5, 0), Vector3(0.18, 3.0, 6.0), Color("#594737"))
+    _box(interior_root, Vector3(0, 3.0, 0), Vector3(7.0, 0.16, 6.0), Color("#443b32"))
+    _box(interior_root, Vector3(-1.8, 0.55, -1.5), Vector3(1.6, 0.8, 0.9), Color("#72513a"))
+    _box(interior_root, Vector3(1.6, 0.4, 1.2), Vector3(1.5, 0.6, 0.8), Color("#76634a"))
+    _box(interior_root, Vector3(0, 1.0, 2.2), Vector3(1.0, 1.9, 0.12), Color("#33291f"))
+    player.global_position = nearest.global_position + Vector3(0, 0.95, 1.8)
+    _say("Entered %s. Press INTERACT to exit." % String(nearest.get_meta("kind", "building")))
+
 func _cycle_job() -> void:
     if npc_nodes.is_empty():
         return
@@ -1624,8 +1689,8 @@ func _update_hud() -> void:
 
 func _refresh_hud() -> void:
     if hud:
-        hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d" % [wood, stone, food, planks]
-        status_label.text = "DAY %d • %s • %s • HP %d%% • HUNGER %d%% • SURVIVORS %d • ZOMBIES %d" % [day_number, season_name, "NIGHT" if _is_night() else "DAY", int(player_health), int(player_hunger), npc_nodes.size(), zombie_nodes.size()]
+        hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d  WATER %d  FUEL %d" % [wood, stone, food, planks, water, fuel]
+        status_label.text = "DAY %d • %s • %s • TEMP %.1f°C • HP %d%% • HUNGER %d%% • COLONY %d • INFECTED %d" % [day_number, season_name, "NIGHT" if _is_night() else "DAY", colony_temperature, int(player_health), int(player_hunger), npc_nodes.size(), zombie_nodes.size()]
 
 func _say(text_value: String) -> void:
     message = text_value
