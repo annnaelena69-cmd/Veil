@@ -66,6 +66,8 @@ var graphics_quality := 1
 var snow_nodes: Array[MeshInstance3D] = []
 var seasonal_visual_root: Node3D
 var region_visual_root: Node3D
+var region_world_root: Node3D
+var region_ground_color := Color("#91a978")
 var season_visuals_built := false
 var expedition_timer := 0.0
 var expedition_team: Array[String] = []
@@ -374,6 +376,8 @@ func _load_game() -> void:
         expedition_team.append(String(team_member))
     expedition_site = String(cfg.get_value("expedition", "site", ""))
     region_index = clampi(int(cfg.get_value("world", "region_index", 0)), 0, region_names.size() - 1)
+    _generate_region_world()
+    _make_points_of_interest()
     faction_relations = cfg.get_value("world", "faction_relations", [50, 35, 60])
     remote_colonies.clear()
     for colony_data in cfg.get_value("colonies", "states", []):
@@ -442,8 +446,8 @@ func _update_season(force: bool = false) -> void:
         season_index = new_index
         season_name = ["Spring", "Summer", "Autumn", "Winter"][season_index]
         if is_instance_valid(ground_material):
-            var colors := [Color("#648653"), Color("#78904d"), Color("#98734e"), Color("#c7d3dc")]
-            ground_material.albedo_color = colors[season_index]
+            var seasonal_colors := [Color("#648653"), Color("#78904d"), Color("#98734e"), Color("#c7d3dc")]
+            ground_material.albedo_color = region_ground_color.lerp(seasonal_colors[season_index], 0.28)
         if is_instance_valid(sun):
             var light_colors := [Color("#fff1d6"), Color("#fff0cf"), Color("#f3c99c"), Color("#b9d7f0")]
             sun.light_color = light_colors[season_index]
@@ -609,6 +613,19 @@ func _make_environment() -> void:
 
 
 func _make_world() -> void:
+    _generate_region_world()
+
+func _generate_region_world() -> void:
+    if is_instance_valid(region_world_root):
+        region_world_root.visible = false
+        region_world_root.queue_free()
+    region_world_root = Node3D.new()
+    region_world_root.name = "Region_%02d_%s" % [region_index, region_names[region_index].replace(" ", "_")]
+    add_child(region_world_root)
+    region_visual_root = null
+    resource_nodes.clear()
+    poi_nodes.clear()
+
     var ground_body := StaticBody3D.new()
     ground_body.name = "WorldGround"
     var ground_mesh := MeshInstance3D.new()
@@ -618,11 +635,16 @@ func _make_world() -> void:
     plane.subdivide_depth = 24
     ground_mesh.mesh = plane
     ground_mesh.position.y = -0.14
-    ground_material = _mat(Color("#91a978"))
+    var region_colors := [
+        Color("#91a978"), Color("#a9c6d8"), Color("#9b7967"),
+        Color("#6f8b72"), Color("#777b78"), Color("#7596a0")
+    ]
+    region_ground_color = region_colors[region_index]
+    ground_material = _mat(region_ground_color)
     ground_material.roughness = 1.0
     var terrain_noise := FastNoiseLite.new()
-    terrain_noise.seed = 48127
-    terrain_noise.frequency = 0.035
+    terrain_noise.seed = 48127 + region_index * 7919
+    terrain_noise.frequency = [0.035, 0.052, 0.028, 0.062, 0.045, 0.038][region_index]
     terrain_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
     terrain_noise.fractal_octaves = 4
     terrain_noise.fractal_gain = 0.48
@@ -636,8 +658,8 @@ func _make_world() -> void:
     terrain_roughness.width = 256
     terrain_roughness.height = 256
     var rough_noise := FastNoiseLite.new()
-    rough_noise.seed = 9317
-    rough_noise.frequency = 0.065
+    rough_noise.seed = 9317 + region_index * 613
+    rough_noise.frequency = 0.065 + float(region_index) * 0.006
     rough_noise.fractal_octaves = 3
     terrain_roughness.noise = rough_noise
     ground_material.roughness_texture = terrain_roughness
@@ -650,31 +672,31 @@ func _make_world() -> void:
     floor_shape.shape = floor_box
     floor_shape.position.y = -0.14
     ground_body.add_child(floor_shape)
-    add_child(ground_body)
+    region_world_root.add_child(ground_body)
 
-    for i in range(240):
+    var tree_counts := [190, 72, 34, 270, 42, 118]
+    var rock_counts := [65, 155, 185, 88, 205, 105]
+    var bush_counts := [115, 28, 12, 72, 18, 165]
+    for i in range(tree_counts[region_index]):
         var p := Vector3(randf_range(-WORLD_RADIUS + 8, WORLD_RADIUS - 8), 0, randf_range(-WORLD_RADIUS + 8, WORLD_RADIUS - 8))
         if Vector2(p.x, p.z).length() > 13.0:
             _make_tree(p, randf_range(0.82, 1.5))
-    for i in range(90):
+    for i in range(rock_counts[region_index]):
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
         if Vector2(p.x, p.z).length() > 10.0:
             _make_rock(p, randf_range(0.6, 1.3))
-    for i in range(95):
+    for i in range(bush_counts[region_index]):
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
         if Vector2(p.x, p.z).length() > 9.0:
             _make_berry_bush(p)
     for i in range(24):
         var a := TAU * float(i) / 24.0
         var near_pos := Vector3(cos(a) * randf_range(10.0, 18.0), 0, sin(a) * randf_range(10.0, 18.0))
-        if i % 3 == 0:
+        if region_index in [1, 2, 4] or i % 3 == 0:
             _make_rock(near_pos, randf_range(0.7, 1.0))
         else:
             _make_tree(near_pos, randf_range(0.7, 1.0))
-    for i in range(7):
-        var angle := TAU * float(i) / 7.0
-        var p := Vector3(cos(angle) * randf_range(48, 88), 0, sin(angle) * randf_range(48, 88))
-        _make_ruin(p, i)
+    _build_region_landmarks()
 
 
 func _make_tree(pos: Vector3, s: float) -> void:
@@ -682,7 +704,7 @@ func _make_tree(pos: Vector3, s: float) -> void:
     root.position = pos
     root.scale = Vector3.ONE * s
     root.add_to_group("veil_trees")
-    add_child(root)
+    region_world_root.add_child(root)
     var trunk := MeshInstance3D.new()
     var trunk_mesh := CylinderMesh.new()
     trunk_mesh.top_radius = 0.15
@@ -734,7 +756,7 @@ func _make_rock(pos: Vector3, s: float) -> void:
     var root := Node3D.new()
     root.position = pos
     root.scale = Vector3.ONE * s
-    add_child(root)
+    region_world_root.add_child(root)
     var stone_colors := [Color("#626b69"), Color("#858b86"), Color("#737a78"), Color("#92958e")]
     var offsets := [Vector3(0, 0.42, 0), Vector3(-0.48, 0.28, 0.12), Vector3(0.42, 0.25, -0.22), Vector3(-0.08, 0.62, -0.22)]
     var sizes := [Vector3(0.92, 0.66, 0.78), Vector3(0.58, 0.42, 0.52), Vector3(0.52, 0.38, 0.5), Vector3(0.42, 0.3, 0.4)]
@@ -755,7 +777,7 @@ func _make_rock(pos: Vector3, s: float) -> void:
 func _make_berry_bush(pos: Vector3) -> void:
     var root := Node3D.new()
     root.position = pos
-    add_child(root)
+    region_world_root.add_child(root)
     var bush_colors := [Color("#315b3b"), Color("#416e43"), Color("#527b46")]
     for i in range(5):
         var bush := MeshInstance3D.new()
@@ -783,7 +805,7 @@ func _add_resource(pos: Vector3, kind: String, amount: int) -> void:
 func _make_ruin(pos: Vector3, index: int) -> void:
     var ruin := Node3D.new()
     ruin.position = pos
-    add_child(ruin)
+    region_world_root.add_child(ruin)
     _box(ruin, Vector3(0, 0.6, 0), Vector3(4.5, 1.2, 3.8), Color("#665e50"))
     _box(ruin, Vector3(-1.6, 1.3, -1.2), Vector3(0.3, 2.6, 0.3), Color("#51483e"))
     _box(ruin, Vector3(1.6, 1.0, 1.2), Vector3(0.3, 2.0, 0.3), Color("#51483e"))
@@ -1117,13 +1139,23 @@ func _recruit_survivor() -> void:
     _say(new_name + " joined your colony. Population: %d/%d" % [npc_nodes.size(), population_limit])
 
 func _make_points_of_interest() -> void:
-    var sites := [
-        Vector3(-48, 0, -38), Vector3(54, 0, -44), Vector3(-68, 0, 52),
-        Vector3(72, 0, 38), Vector3(12, 0, -82), Vector3(-18, 0, 88),
-        Vector3(92, 0, -8), Vector3(-96, 0, 4)
-    ]
-    for i in range(sites.size()):
-        _make_ruin(sites[i], i)
+    var used_positions: Array[Vector3] = []
+    for i in range(8):
+        var p := Vector3.ZERO
+        var attempts := 0
+        while attempts < 30:
+            p = Vector3(randf_range(-WORLD_RADIUS + 18.0, WORLD_RADIUS - 18.0), 0.0, randf_range(-WORLD_RADIUS + 18.0, WORLD_RADIUS - 18.0))
+            if Vector2(p.x, p.z).length() > 34.0:
+                var spaced := true
+                for existing in used_positions:
+                    if existing.distance_to(p) < 22.0:
+                        spaced = false
+                        break
+                if spaced:
+                    break
+            attempts += 1
+        used_positions.append(p)
+        _make_ruin(p, i)
 
 
 func _make_hud() -> void:
@@ -2175,21 +2207,37 @@ func _travel_region() -> void:
     if expedition_timer > 0.0:
         _say("Wait until the expedition team returns before relocating.")
         return
+    if vehicle_active:
+        vehicle_active = false
+        _set_vehicle_visual_state(false)
     region_index = (region_index + 1) % region_names.size()
-    var region_colors := [Color("#91a978"), Color("#a9c6d8"), Color("#9b7967"), Color("#6f8b72"), Color("#777b78"), Color("#7596a0")]
-    ground_material.albedo_color = region_colors[region_index]
-    _build_region_landmarks()
+    for zombie in zombie_nodes:
+        if is_instance_valid(zombie):
+            zombie.queue_free()
+    zombie_nodes.clear()
+    _generate_region_world()
+    _make_points_of_interest()
+    var at_home := region_index == 0
+    for structure in built_nodes:
+        if is_instance_valid(structure):
+            structure.visible = at_home
+    for survivor in npc_nodes:
+        if is_instance_valid(survivor):
+            survivor.visible = at_home
     player.global_position = Vector3(0, 1.0, 0)
     if region_index == 1:
         season_index = 3
-        _update_season(true)
-    _say("Travelled to %s. Regional conditions and supply opportunities have changed." % region_names[region_index])
+    elif region_index != 1 and season_index == 3:
+        season_index = 0
+    _update_season(true)
+    _say("Arrived at %s. New map generated with its own terrain texture, resource balance, vegetation and outposts." % region_names[region_index])
+
 
 func _build_region_landmarks() -> void:
     if not is_instance_valid(region_visual_root):
         region_visual_root = Node3D.new()
         region_visual_root.name = "RegionalLandmarks"
-        add_child(region_visual_root)
+        region_world_root.add_child(region_visual_root)
     for child in region_visual_root.get_children():
         child.queue_free()
     var palette := [
