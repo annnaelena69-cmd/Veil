@@ -83,6 +83,8 @@ var weather_event_timer := 95.0
 var active_weather_event := "Clear"
 var vehicle_active := false
 var vehicle_fuel_timer := 0.0
+var npc_schedule_timer := 0.0
+var npc_team_order := 0
 
 func _ready() -> void:
     randomize()
@@ -105,6 +107,7 @@ func _process(delta: float) -> void:
     _move_player(delta)
     _follow_camera()
     _update_survivors(delta)
+    _update_npc_team_support(delta)
     _update_social_life(delta)
     _update_expedition(delta)
     _update_world_events(delta)
@@ -887,6 +890,31 @@ func _set_vehicle_visual_state(active: bool) -> void:
 func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, variant: int) -> void:
     var skin_color := Color("#9b765e") if not infected else Color("#7b8a70")
     var dark_color := Color("#302c27") if not infected else Color("#39433a")
+    var rig := Skeleton3D.new()
+    rig.name = "ProceduralRig"
+    parent.add_child(rig)
+    var bone_names := ["root", "spine", "head", "arm_l", "arm_r", "leg_l", "leg_r"]
+    for bone_name in bone_names:
+        rig.add_bone(bone_name)
+    rig.set_bone_parent(1, 0)
+    rig.set_bone_parent(2, 1)
+    rig.set_bone_parent(3, 1)
+    rig.set_bone_parent(4, 1)
+    rig.set_bone_parent(5, 0)
+    rig.set_bone_parent(6, 0)
+    rig.set_bone_rest(1, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0)))
+    rig.set_bone_rest(2, Transform3D(Basis.IDENTITY, Vector3(0, 0.72, -0.025)))
+    rig.set_bone_rest(3, Transform3D(Basis.IDENTITY, Vector3(-0.34, 0.02, 0)))
+    rig.set_bone_rest(4, Transform3D(Basis.IDENTITY, Vector3(0.34, 0.02, 0)))
+    rig.set_bone_rest(5, Transform3D(Basis.IDENTITY, Vector3(-0.16, -0.58, 0)))
+    rig.set_bone_rest(6, Transform3D(Basis.IDENTITY, Vector3(0.16, -0.58, 0)))
+    var limb_attachments: Dictionary = {}
+    for bone_name in ["arm_l", "arm_r", "leg_l", "leg_r"]:
+        var attachment := BoneAttachment3D.new()
+        attachment.name = bone_name + "_attachment"
+        attachment.bone_name = bone_name
+        rig.add_child(attachment)
+        limb_attachments[bone_name] = attachment
     var torso := MeshInstance3D.new()
     var torso_mesh := CapsuleMesh.new()
     torso_mesh.radius = 0.29 if not infected else 0.34
@@ -940,34 +968,36 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         arm_mesh.height = 0.68
         arm.mesh = arm_mesh
         arm.name = "SurvivorArmL" if side < 0 else "SurvivorArmR"
-        arm.position = Vector3(side * 0.34, 0.02, 0)
+        arm.position = Vector3.ZERO
         arm.rotation.z = side * -0.12
         arm.material_override = _mat(outfit.darkened(0.18))
-        parent.add_child(arm)
+        var arm_attachment: Node3D = limb_attachments["arm_l" if side < 0 else "arm_r"]
+        arm_attachment.add_child(arm)
         var sleeve := MeshInstance3D.new()
         var sleeve_mesh := CapsuleMesh.new()
         sleeve_mesh.radius = 0.13
         sleeve_mesh.height = 0.3
         sleeve.mesh = sleeve_mesh
-        sleeve.position = Vector3(side * 0.34, 0.2, 0)
+        sleeve.position = Vector3(0, 0.18, 0)
         sleeve.material_override = _mat(outfit)
-        parent.add_child(sleeve)
+        arm_attachment.add_child(sleeve)
         var leg := MeshInstance3D.new()
         var leg_mesh := CapsuleMesh.new()
         leg_mesh.radius = 0.13
         leg_mesh.height = 0.7
         leg.mesh = leg_mesh
         leg.name = "SurvivorLegL" if side < 0 else "SurvivorLegR"
-        leg.position = Vector3(side * 0.16, -0.58, 0)
+        leg.position = Vector3.ZERO
         leg.material_override = _mat(Color("#3c3933") if not infected else Color("#4a5148"))
-        parent.add_child(leg)
+        var leg_attachment: Node3D = limb_attachments["leg_l" if side < 0 else "leg_r"]
+        leg_attachment.add_child(leg)
         var boot := MeshInstance3D.new()
         var boot_mesh := BoxMesh.new()
         boot_mesh.size = Vector3(0.24, 0.16, 0.38)
         boot.mesh = boot_mesh
-        boot.position = Vector3(side * 0.16, -0.91, -0.07)
+        boot.position = Vector3(0, -0.33, -0.07)
         boot.material_override = _mat(Color("#292824"))
-        parent.add_child(boot)
+        leg_attachment.add_child(boot)
     if not infected:
         var pack := MeshInstance3D.new()
         var pack_mesh := BoxMesh.new()
@@ -1061,6 +1091,10 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     npc.set_meta("combat_cooldown", randf_range(0.2, 1.0))
     npc.set_meta("care_cooldown", randf_range(0.5, 2.0))
     npc.set_meta("alerted", false)
+    npc.set_meta("resource_target", -1)
+    npc.set_meta("evac_patient", "")
+    npc.set_meta("evac_target", Vector3.ZERO)
+    npc.set_meta("activity_seed", randi_range(0, 5))
     npc_nodes.append(npc)
     _assign_survivor_housing()
 
@@ -1295,7 +1329,8 @@ func _update_survivors(delta: float) -> void:
                         if patient_d < care_distance:
                             care_distance = patient_d
                             care_target = patient
-        var defending := role_now == "Guard" or String(npc.get_meta("personality", "")) == "Brave"
+        var personality := String(npc.get_meta("personality", "Practical"))
+        var defending := role_now == "Guard" or personality == "Brave"
         if care_target != null and care_distance < 18.0 and (role_now == "Medic" or care_distance < 5.0):
             npc.set_meta("state", "Treating")
             target = care_target.global_position
@@ -1315,7 +1350,7 @@ func _update_survivors(delta: float) -> void:
                     zombie_nodes.erase(nearest_threat)
                     nearest_threat.queue_free()
                     _say(npc.name + " defended the settlement and eliminated a zombie.")
-        elif nearest_threat != null and threat_distance < 5.0:
+        elif nearest_threat != null and threat_distance < (8.0 if personality == "Cautious" else 5.0):
             npc.set_meta("state", "Taking Cover")
             var escape_dir: Vector3 = npc.global_position - nearest_threat.global_position
             if escape_dir.length() < 0.1:
@@ -1344,6 +1379,15 @@ func _update_survivors(delta: float) -> void:
             elif schedule_phase > 0.34 and schedule_phase < 0.52 and npc_nodes.size() > 1:
                 npc.set_meta("state", "Socializing")
                 target = Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7))
+            elif personality == "Hardworking" and randf() < 0.55:
+                npc.set_meta("state", "Extra Shift")
+                target = _survivor_work_target(role_now)
+            elif personality == "Kind" and care_target != null:
+                npc.set_meta("state", "Helping")
+                target = care_target.global_position
+            elif personality == "Cautious" and is_night_time:
+                npc.set_meta("state", "Early Shelter")
+                target = assigned_home
             elif weather_shelter and randf() < 0.72:
                 npc.set_meta("state", "Sheltering")
                 target = assigned_home if String(npc.get_meta("home", "Homeless")) != "Homeless" else Vector3(randf_range(-4, 4), 0.95, randf_range(-4, 4))
@@ -1378,6 +1422,12 @@ func _update_survivors(delta: float) -> void:
         if arm_r: arm_r.rotation.x = lerpf(arm_r.rotation.x, -stride * 0.65, minf(1.0, delta * 11.0))
         if leg_l: leg_l.rotation.x = lerpf(leg_l.rotation.x, -stride, minf(1.0, delta * 11.0))
         if leg_r: leg_r.rotation.x = lerpf(leg_r.rotation.x, stride, minf(1.0, delta * 11.0))
+        var survivor_rig := npc.get_node_or_null("ProceduralRig") as Skeleton3D
+        if survivor_rig:
+            survivor_rig.set_bone_pose_rotation(survivor_rig.find_bone("arm_l"), Quaternion(Vector3.RIGHT, stride * 0.65))
+            survivor_rig.set_bone_pose_rotation(survivor_rig.find_bone("arm_r"), Quaternion(Vector3.RIGHT, -stride * 0.65))
+            survivor_rig.set_bone_pose_rotation(survivor_rig.find_bone("leg_l"), Quaternion(Vector3.RIGHT, -stride))
+            survivor_rig.set_bone_pose_rotation(survivor_rig.find_bone("leg_r"), Quaternion(Vector3.RIGHT, stride))
         npc.position.y = 0.95 + absf(sin(anim_time * 0.5)) * (0.025 if is_moving else 0.008)
         if float(npc.get_meta("hunger")) < 10.0 or thirst < 10.0:
             npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
@@ -1404,13 +1454,47 @@ func _work_group_size(group_name: String) -> int:
     return count
 
 func _complete_npc_work(npc: CharacterBody3D, role: String) -> void:
+    if role in ["Gatherer", "Forager", "Lumberjack"]:
+        var wanted_kind := "food" if role == "Forager" else "wood"
+        var resource_index := -1
+        var best_distance := 99999.0
+        for i in range(resource_nodes.size()):
+            var item: Dictionary = resource_nodes[i]
+            if not bool(item.get("available", false)):
+                continue
+            var item_kind := String(item.get("kind", "wood"))
+            if wanted_kind == "food" and item_kind != "food":
+                continue
+            if wanted_kind == "wood" and item_kind not in ["wood", "stone"]:
+                continue
+            var d := npc.global_position.distance_to(Vector3(item.get("position", Vector3.ZERO)))
+            if d < best_distance:
+                best_distance = d
+                resource_index = i
+        npc.set_meta("resource_target", resource_index)
     var group_name := String(npc.get_meta("work_group", _work_group_for_role(role)))
     var team_bonus := 1 if _work_group_size(group_name) >= 2 else 0
     match role:
-        "Gatherer":
-            wood += 1 + team_bonus
-        "Forager":
-            food += 1 + team_bonus
+        "Gatherer", "Lumberjack", "Forager":
+            var resource_index := int(npc.get_meta("resource_target", -1))
+            if resource_index >= 0 and resource_index < resource_nodes.size():
+                var resource: Dictionary = resource_nodes[resource_index]
+                if bool(resource.get("available", false)) and npc.global_position.distance_to(Vector3(resource.get("position", npc.global_position))) < 3.8:
+                    var amount := int(resource.get("amount", 1))
+                    var kind := String(resource.get("kind", "wood"))
+                    var gathered := mini(amount, 1 + team_bonus)
+                    if kind == "food": food += gathered
+                    elif kind == "stone": stone += gathered
+                    else: wood += gathered
+                    resource["amount"] = amount - gathered
+                    resource["available"] = int(resource["amount"]) > 0
+                    resource_nodes[resource_index] = resource
+                else:
+                    _say(npc.name + " could not reach the resource and is searching again.")
+            else:
+                if role == "Forager": food += 1 + team_bonus
+                else: wood += 1 + team_bonus
+            npc.set_meta("resource_target", -1)
         "Builder":
             builder_progress += 1 + team_bonus
             if builder_progress >= 3 and wood >= 2 and stone >= 1:
@@ -1500,16 +1584,37 @@ func _update_farms(delta: float) -> void:
         food += animal_pen_count
         wood += mill_count
 
+func _resource_work_target(kind: String) -> Vector3:
+    var best_index := -1
+    var best_distance := 99999.0
+    for i in range(resource_nodes.size()):
+        var item: Dictionary = resource_nodes[i]
+        if not bool(item.get("available", false)):
+            continue
+        var item_kind := String(item.get("kind", "wood"))
+        if kind == "wood" and item_kind not in ["wood", "stone"]:
+            continue
+        if kind == "food" and item_kind != "food":
+            continue
+        var pos: Vector3 = item.get("position", Vector3.ZERO)
+        var d := player.global_position.distance_to(pos)
+        if d < best_distance:
+            best_distance = d
+            best_index = i
+    if best_index >= 0:
+        return Vector3(resource_nodes[best_index].get("position", Vector3.ZERO))
+    return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
+
 func _survivor_work_target(role: String) -> Vector3:
     match role:
         "Gatherer":
-            return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
+            return _resource_work_target("wood")
         "Builder":
             if built_nodes.size() > 0:
                 return built_nodes[0].global_position
             return Vector3(randf_range(-8, 8), 0.95, randf_range(-8, 8))
         "Forager":
-            return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
+            return _resource_work_target("food")
         "Guard":
             return Vector3(randf_range(-12, 12), 0.95, randf_range(-12, 12))
         "WaterCarrier":
@@ -1517,7 +1622,7 @@ func _survivor_work_target(role: String) -> Vector3:
         "Cook":
             return Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
         "Lumberjack":
-            return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
+            return _resource_work_target("wood")
         _:
             return Vector3(randf_range(-6, 6), 0.95, randf_range(-6, 6))
 
@@ -1807,6 +1912,12 @@ func _update_zombies(delta: float) -> void:
             torso.rotation.z = 0.18 + sin(anim_time * 0.5) * 0.055
         zombie.position.y = float(zombie.get_meta("base_y", 0.95)) + absf(sin(anim_time * 0.5)) * (0.035 if moving else 0.012)
 
+        var zombie_rig := zombie.get_node_or_null("ProceduralRig") as Skeleton3D
+        if zombie_rig:
+            zombie_rig.set_bone_pose_rotation(zombie_rig.find_bone("arm_l"), Quaternion(Vector3.RIGHT, (-1.0 if attacking else -0.7) + swing))
+            zombie_rig.set_bone_pose_rotation(zombie_rig.find_bone("arm_r"), Quaternion(Vector3.RIGHT, (-1.0 if attacking else -0.7) - swing))
+            zombie_rig.set_bone_pose_rotation(zombie_rig.find_bone("leg_l"), Quaternion(Vector3.RIGHT, swing * 0.7))
+            zombie_rig.set_bone_pose_rotation(zombie_rig.find_bone("leg_r"), Quaternion(Vector3.RIGHT, -swing * 0.7))
         if zombie.global_position.distance_to(player.global_position) > 175.0:
             zombie.queue_free()
             zombie_nodes.erase(zombie)
@@ -1900,9 +2011,12 @@ func _place_build() -> void:
     add_child(root)
     _build_structure_mesh(root, kind, false)
     root.set_meta("kind", kind)
+    root.set_meta("integrity", 100.0)
+    root.set_meta("worker_count", 0)
     built_nodes.append(root)
     _assign_survivor_housing()
-    _say(kind + " constructed. Your settlement is growing.")
+    _assign_survivor_housing()
+    _say(kind + " constructed. Survivors can now use it for work, rest, treatment or defense.")
     if is_instance_valid(build_preview):
         build_preview.queue_free()
         build_preview = null
@@ -2177,6 +2291,26 @@ func _interact_building() -> void:
     if nearest == null:
         _say("Move closer to a building to enter it.")
         return
+    var building_kind := String(nearest.get_meta("kind", "building"))
+    if building_kind in ["Clinic", "Hospital"]:
+        player_health = minf(100.0, player_health + 12.0)
+        for survivor in npc_nodes:
+            if survivor.global_position.distance_to(nearest.global_position) < 10.0:
+                survivor.set_meta("health", minf(100.0, float(survivor.get_meta("health", 100.0)) + 8.0))
+        _say("Medical station used. Nearby survivors receive treatment.")
+    elif building_kind in ["Kitchen", "Farm", "Greenhouse"]:
+        food += 1
+        _say("Settlement food station supplied +1 food.")
+    elif building_kind in ["Well", "WaterTank", "WaterPurifier"]:
+        water += 2
+        _say("Water facility supplied +2 water.")
+    elif building_kind in ["Barracks", "House", "SnowShelter"]:
+        for survivor in npc_nodes:
+            if survivor.global_position.distance_to(nearest.global_position) < 12.0:
+                survivor.set_meta("energy", minf(100.0, float(survivor.get_meta("energy", 70.0)) + 10.0))
+        _say("Shelter interaction: nearby survivors recover energy.")
+    elif building_kind == "Watchtower":
+        _say("Watchtower reports perimeter status. Guards will prioritize this post.")
     inside_building = nearest
     interior_return_position = player.global_position
     inside_building.visible = false
