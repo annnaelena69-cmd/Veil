@@ -329,7 +329,7 @@ func _open_settings() -> void:
     heading.add_theme_font_size_override("font_size", 28)
     settings_panel.add_child(heading)
     _menu_button(settings_panel, "FPS LIMIT: %d" % fps_limit, 145, _cycle_fps)
-    _menu_button(settings_panel, "GRAPHICS: " + ("HIGH" if graphics_quality == 1 else "LOW"), 205, _cycle_graphics)
+    _menu_button(settings_panel, "GRAPHICS: " + ["LOW", "MEDIUM", "HIGH"][clampi(graphics_quality, 0, 2)], 205, _cycle_graphics)
     _menu_button(settings_panel, "BACK", 285, func(): settings_panel.queue_free())
 
 func _cycle_fps() -> void:
@@ -340,9 +340,10 @@ func _cycle_fps() -> void:
     _open_settings()
 
 func _cycle_graphics() -> void:
-    graphics_quality = 1 - graphics_quality
-    get_viewport().scaling_3d_scale = 1.0 if graphics_quality == 1 else 0.75
-    sun.shadow_enabled = graphics_quality == 1
+    graphics_quality = (graphics_quality + 1) % 3
+    get_viewport().scaling_3d_scale = [0.7, 0.85, 1.0][graphics_quality]
+    sun.shadow_enabled = graphics_quality >= 1
+    sun.directional_shadow_max_distance = 75.0 if graphics_quality == 0 else (105.0 if graphics_quality == 1 else 145.0)
     _open_settings()
 
 func _quit_game() -> void:
@@ -786,6 +787,67 @@ func _generate_region_world() -> void:
         else:
             _make_tree(near_pos, randf_range(0.7, 1.0))
     _build_region_landmarks()
+    _add_world_detail_pass()
+
+
+func _add_world_detail_pass() -> void:
+    # Low-cost instanced environmental dressing for richer mobile scenes.
+    var detail_root := Node3D.new()
+    detail_root.name = "WorldDetailPass"
+    region_world_root.add_child(detail_root)
+
+    var debris_mesh := BoxMesh.new()
+    debris_mesh.size = Vector3(0.9, 0.22, 0.34)
+    var debris := MultiMeshInstance3D.new()
+    debris.name = "FallenBranchesAndRubble"
+    var debris_multi := MultiMesh.new()
+    debris_multi.transform_format = MultiMesh.TRANSFORM_3D
+    debris_multi.use_colors = true
+    debris_multi.mesh = debris_mesh
+    var debris_count := 180 if graphics_quality >= 2 else (105 if graphics_quality == 1 else 48)
+    debris_multi.instance_count = debris_count
+    debris.multimesh = debris_multi
+    var debris_mat := StandardMaterial3D.new()
+    debris_mat.vertex_color_use_as_albedo = true
+    debris_mat.roughness = 1.0
+    debris.material_override = debris_mat
+    detail_root.add_child(debris)
+    var debris_palette := [Color("#51483a"), Color("#76634a"), Color("#5b6255"), Color("#827b6c")]
+    for i in range(debris_count):
+        var p := Vector3(randf_range(-WORLD_RADIUS + 5.0, WORLD_RADIUS - 5.0), 0.12, randf_range(-WORLD_RADIUS + 5.0, WORLD_RADIUS - 5.0))
+        if Vector2(p.x, p.z).length() < 15.0:
+            p.x += 19.0
+        var yaw := randf() * TAU
+        var scale := Vector3(randf_range(0.55, 1.8), randf_range(0.7, 1.35), randf_range(0.65, 1.4))
+        debris_multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(scale), p))
+        debris_multi.set_instance_color(i, debris_palette[randi_range(0, debris_palette.size() - 1)])
+
+    var scrub_mesh := SphereMesh.new()
+    scrub_mesh.radius = 0.42
+    scrub_mesh.height = 0.82
+    var scrub := MultiMeshInstance3D.new()
+    scrub.name = "LowShrubs"
+    var scrub_multi := MultiMesh.new()
+    scrub_multi.transform_format = MultiMesh.TRANSFORM_3D
+    scrub_multi.use_colors = true
+    scrub_multi.mesh = scrub_mesh
+    var scrub_count := 125 if graphics_quality >= 2 else (72 if graphics_quality == 1 else 30)
+    scrub_multi.instance_count = scrub_count
+    scrub.multimesh = scrub_multi
+    var scrub_mat := StandardMaterial3D.new()
+    scrub_mat.vertex_color_use_as_albedo = true
+    scrub_mat.roughness = 1.0
+    scrub.material_override = scrub_mat
+    detail_root.add_child(scrub)
+    var shrub_colors := [Color("#3f633e"), Color("#567447"), Color("#71804b"), Color("#8b8050")]
+    for i in range(scrub_count):
+        var p := Vector3(randf_range(-WORLD_RADIUS + 5.0, WORLD_RADIUS - 5.0), 0.34, randf_range(-WORLD_RADIUS + 5.0, WORLD_RADIUS - 5.0))
+        if Vector2(p.x, p.z).length() < 12.0:
+            p.z += 17.0
+        var size := randf_range(0.55, 1.35)
+        var basis := Basis(Vector3.UP, randf() * TAU).scaled(Vector3(size, size * randf_range(0.75, 1.25), size))
+        scrub_multi.set_instance_transform(i, Transform3D(basis, p))
+        scrub_multi.set_instance_color(i, shrub_colors[randi_range(0, shrub_colors.size() - 1)])
 
 
 func _make_ground_cover() -> void:
