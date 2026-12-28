@@ -87,6 +87,9 @@ var vehicle_active := false
 var vehicle_fuel_timer := 0.0
 var npc_schedule_timer := 0.0
 var npc_team_order := 0
+var player_noise_timer := 0.0
+var player_noise_position := Vector3.ZERO
+var player_noise_radius := 0.0
 
 func _ready() -> void:
     randomize()
@@ -145,6 +148,7 @@ func _process(delta: float) -> void:
     if not game_started:
         return
     _move_player(delta)
+    _decay_player_noise(delta)
     _follow_camera()
     _update_survivors(delta)
     _animate_survivor_rigs(delta)
@@ -1596,9 +1600,21 @@ func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_si
     b.pressed.connect(action)
     layer.add_child(b)
 
+func _emit_player_noise(radius: float, duration: float) -> void:
+    player_noise_position = player.global_position
+    player_noise_radius = maxf(player_noise_radius, radius)
+    player_noise_timer = maxf(player_noise_timer, duration)
+
+func _decay_player_noise(delta: float) -> void:
+    player_noise_timer = maxf(0.0, player_noise_timer - delta)
+    if player_noise_timer <= 0.0:
+        player_noise_radius = 0.0
+
 func _move_player(delta: float) -> void:
     var keyboard := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward"))
     var direction := (joystick + keyboard).limit_length(1.0)
+    if direction.length() > 0.12:
+        _emit_player_noise(42.0 if vehicle_active else 13.0, 1.4 if vehicle_active else 0.85)
     var travel_speed := MOVE_SPEED * (1.75 if vehicle_active else 1.0)
     if vehicle_active:
         vehicle_fuel_timer += delta
@@ -2281,8 +2297,11 @@ func _update_zombies(delta: float) -> void:
             detection_range += 8.0
         var sees_player: bool = player_distance < detection_range
         var sees_survivor := nearest_npc != null and nearest_d < 20.0
-        if sees_player or sees_survivor:
-            zombie.set_meta("ai_state", "Hunting")
+        var noise_distance := zombie.global_position.distance_to(player_noise_position)
+        var hears_player := player_noise_timer > 0.0 and noise_distance <= player_noise_radius
+        if sees_player or sees_survivor or hears_player:
+            var has_visual_target := sees_player or sees_survivor
+            zombie.set_meta("ai_state", "Hunting" if has_visual_target else "Investigating")
             if not bool(zombie.get_meta("alerted_colony", false)):
                 zombie.set_meta("alerted_colony", true)
                 for survivor in npc_nodes:
@@ -2290,10 +2309,12 @@ func _update_zombies(delta: float) -> void:
                         survivor.set_meta("think", 0.05)
                         survivor.set_meta("alerted", true)
             zombie.set_meta("alert", 5.0)
-            if nearest_npc and nearest_d < player_distance:
+            if sees_survivor and nearest_npc and nearest_d < player_distance:
                 target_pos = nearest_npc.global_position
-            else:
+            elif sees_player:
                 target_pos = player.global_position
+            else:
+                target_pos = player_noise_position
             zombie.set_meta("wander_target", target_pos)
         else:
             var alert := maxf(0.0, float(zombie.get_meta("alert", 0.0)) - delta)
@@ -2743,6 +2764,7 @@ func _gather() -> void:
         _say("No nearby resources. Explore further from camp.")
         return
     var item: Dictionary = resource_nodes[best_index]
+    _emit_player_noise(19.0, 2.2)
     match item.kind:
         "wood":
             wood += 3
@@ -2788,6 +2810,7 @@ func _attack() -> void:
         if d < nearest:
             nearest = d
             target = zombie
+    _emit_player_noise(30.0, 3.0)
     if target:
         target.set_meta("health", float(target.get_meta("health", 30.0)) - 18.0)
         target.set_meta("hit_anim_timer", 0.42)
