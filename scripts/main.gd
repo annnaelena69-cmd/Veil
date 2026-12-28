@@ -2806,6 +2806,59 @@ func _build_region_landmarks() -> void:
     _say("Regional landscape generated: %s." % region_names[region_index])
 
 
+    # Old City receives a denser ruin field with broken walls, exposed floors,
+    # collapsed beams and scattered masonry instead of isolated primitive blocks.
+    if region_index == 4:
+        for ruin_index in range(9):
+            var ruin_pos := Vector3(randf_range(-WORLD_RADIUS + 24.0, WORLD_RADIUS - 24.0), 0.0, randf_range(-WORLD_RADIUS + 24.0, WORLD_RADIUS - 24.0))
+            if Vector2(ruin_pos.x, ruin_pos.z).length() < 24.0:
+                continue
+            _make_ruin_cluster(region_visual_root, ruin_pos, randf_range(0.8, 1.35), colors)
+
+
+func _make_ruin_cluster(parent: Node3D, origin: Vector3, scale_factor: float, colors: Array) -> void:
+    var ruin := Node3D.new()
+    ruin.name = "CollapsedCityBlock"
+    ruin.position = origin
+    ruin.rotation.y = randf_range(-PI, PI)
+    ruin.scale = Vector3.ONE * scale_factor
+    parent.add_child(ruin)
+    var concrete: Color = colors[0]
+    var exposed: Color = colors[1]
+    var shadow: Color = colors[2]
+    _box(ruin, Vector3(0, 0.12, 0), Vector3(5.8, 0.24, 4.8), shadow)
+    # Broken perimeter walls leave visible gaps and irregular heights.
+    _box(ruin, Vector3(-2.65, 0.92, 0), Vector3(0.28, 1.6, 4.8), concrete)
+    _box(ruin, Vector3(2.65, 0.55, -1.45), Vector3(0.28, 0.9, 1.9), concrete)
+    _box(ruin, Vector3(2.65, 1.0, 1.55), Vector3(0.28, 1.8, 1.7), concrete)
+    _box(ruin, Vector3(0.0, 1.55, -2.2), Vector3(5.2, 0.3, 0.28), concrete)
+    _box(ruin, Vector3(-1.1, 0.72, 2.2), Vector3(2.2, 1.35, 0.25), concrete)
+    # Exposed interior partitions and a collapsed roof beam.
+    _box(ruin, Vector3(0.15, 0.58, -0.65), Vector3(0.22, 1.1, 2.6), exposed)
+    _box(ruin, Vector3(1.2, 0.38, 0.45), Vector3(2.1, 0.18, 0.22), shadow, Vector3(0, 0, -0.18))
+    _box(ruin, Vector3(-0.35, 1.05, 0.35), Vector3(3.8, 0.2, 0.24), exposed, Vector3(0, 0, 0.34))
+    for debris_index in range(18):
+        var rubble := MeshInstance3D.new()
+        var rubble_mesh := BoxMesh.new()
+        rubble_mesh.size = Vector3(randf_range(0.18, 0.62), randf_range(0.12, 0.34), randf_range(0.18, 0.55))
+        rubble.mesh = rubble_mesh
+        rubble.position = Vector3(randf_range(-2.8, 2.8), rubble_mesh.size.y * 0.5 + 0.13, randf_range(-2.3, 2.3))
+        rubble.rotation = Vector3(randf_range(-0.25, 0.25), randf_range(-PI, PI), randf_range(-0.25, 0.25))
+        rubble.material_override = _mat(exposed if debris_index % 3 == 0 else concrete)
+        ruin.add_child(rubble)
+    # Rusted remains of a street fixture make each ruin silhouette less uniform.
+    var post := MeshInstance3D.new()
+    var post_mesh := CylinderMesh.new()
+    post_mesh.top_radius = 0.045
+    post_mesh.bottom_radius = 0.075
+    post_mesh.height = 1.35
+    post.mesh = post_mesh
+    post.position = Vector3(2.0, 0.8, 1.9)
+    post.rotation.z = 0.16
+    post.material_override = _mat(Color("#514b43"))
+    ruin.add_child(post)
+
+
 func _open_diplomacy() -> void:
     if wood >= 4:
         wood -= 4
