@@ -2863,8 +2863,8 @@ func _make_ruin_cluster(parent: Node3D, origin: Vector3, scale_factor: float, co
     _box(ruin, Vector3(-1.1, 0.72, 2.2), Vector3(2.2, 1.35, 0.25), concrete)
     # Exposed interior partitions and a collapsed roof beam.
     _box(ruin, Vector3(0.15, 0.58, -0.65), Vector3(0.22, 1.1, 2.6), exposed)
-    _box(ruin, Vector3(1.2, 0.38, 0.45), Vector3(2.1, 0.18, 0.22), shadow, Vector3(0, 0, -0.18))
-    _box(ruin, Vector3(-0.35, 1.05, 0.35), Vector3(3.8, 0.2, 0.24), exposed, Vector3(0, 0, 0.34))
+    _box_rotated(ruin, Vector3(1.2, 0.38, 0.45), Vector3(2.1, 0.18, 0.22), shadow, Vector3(0, 0, -0.18))
+    _box_rotated(ruin, Vector3(-0.35, 1.05, 0.35), Vector3(3.8, 0.2, 0.24), exposed, Vector3(0, 0, 0.34))
     for debris_index in range(18):
         var rubble := MeshInstance3D.new()
         var rubble_mesh := BoxMesh.new()
@@ -3090,6 +3090,17 @@ func _box(parent: Node3D, pos: Vector3, dimensions: Vector3, color: Color) -> vo
     part.position = pos
     part.material_override = _mat(color)
     parent.add_child(part)
+
+func _box_rotated(parent: Node3D, pos: Vector3, dimensions: Vector3, color: Color, rot: Vector3) -> void:
+    var part := MeshInstance3D.new()
+    var box := BoxMesh.new()
+    box.size = dimensions
+    part.mesh = box
+    part.position = pos
+    part.rotation = rot
+    part.material_override = _mat(color)
+    parent.add_child(part)
+
 
 func _alpha_color(hex_color: String, alpha: float) -> Color:
     var result := Color(hex_color)
