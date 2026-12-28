@@ -2297,8 +2297,8 @@ func _update_zombies(delta: float) -> void:
             detection_range += 8.0
         var sees_player: bool = player_distance < detection_range
         var sees_survivor := nearest_npc != null and nearest_d < 20.0
-        var noise_distance := zombie.global_position.distance_to(player_noise_position)
-        var hears_player := player_noise_timer > 0.0 and noise_distance <= player_noise_radius
+        var noise_distance: float = zombie.global_position.distance_to(player_noise_position)
+        var hears_player: bool = player_noise_timer > 0.0 and noise_distance <= player_noise_radius
         if sees_player or sees_survivor or hears_player:
             var has_visual_target := sees_player or sees_survivor
             zombie.set_meta("ai_state", "Hunting" if has_visual_target else "Investigating")
