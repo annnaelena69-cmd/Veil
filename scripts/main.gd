@@ -1918,50 +1918,69 @@ func _update_colony_needs(delta: float) -> void:
     else:
         colony_temperature = minf(20.0, colony_temperature + delta * 0.08)
 
+func _count_staff_near(structure: Node3D, roles: Array) -> int:
+    var staff := 0
+    for npc in npc_nodes:
+        if not is_instance_valid(npc):
+            continue
+        if String(npc.get_meta("role", "")) in roles and npc.global_position.distance_to(structure.global_position) <= 7.5:
+            staff += 1
+    return staff
+
+
 func _update_production(delta: float) -> void:
     production_timer += delta
     if production_timer < 30.0:
         return
     production_timer = 0.0
-    var workshops := 0
-    var mills := 0
-    var purifiers := 0
-    var generators := 0
+    var workshop_output := 0
+    var mill_output := 0
+    var purifier_output := 0
+    var generator_count := 0
     for structure in built_nodes:
+        if not is_instance_valid(structure):
+            continue
         match String(structure.get_meta("kind", "")):
-            "Workshop": workshops += 1
-            "LumberMill": mills += 1
-            "WaterPurifier": purifiers += 1
-            "Generator": generators += 1
-    if workshops > 0 and wood >= 2 * workshops:
-        wood -= 2 * workshops
-        planks += workshops
-    if mills > 0:
-        wood += mills
-    if purifiers > 0:
-        water += purifiers * 3
-    if generators > 0 and fuel > 0:
-        fuel = maxi(0, fuel - generators)
+            "Workshop":
+                workshop_output += 1 + mini(2, _count_staff_near(structure, ["Builder"]))
+            "LumberMill":
+                mill_output += 1 + mini(2, _count_staff_near(structure, ["Lumberjack", "Gatherer"]))
+            "WaterPurifier":
+                purifier_output += 3 + mini(4, _count_staff_near(structure, ["WaterCarrier"]))
+            "Generator":
+                generator_count += 1
+    var workshop_cost := int(ceil(float(workshop_output) * 1.5))
+    if workshop_output > 0 and wood >= workshop_cost:
+        wood -= workshop_cost
+        planks += workshop_output
+    if mill_output > 0:
+        wood += mill_output
+    if purifier_output > 0:
+        water += purifier_output
+    if generator_count > 0 and fuel > 0:
+        fuel = maxi(0, fuel - generator_count)
     _refresh_hud()
 
 func _update_farms(delta: float) -> void:
     farm_timer += delta
     if farm_timer >= 35.0:
         farm_timer = 0.0
-        var farm_count := 0
-        var greenhouse_count := 0
+        var farm_output := 0
+        var greenhouse_output := 0
         var animal_pen_count := 0
-        var mill_count := 0
         for structure in built_nodes:
+            if not is_instance_valid(structure):
+                continue
             var kind := String(structure.get_meta("kind", ""))
-            if kind == "Farm": farm_count += 1
-            elif kind == "Greenhouse": greenhouse_count += 1
-            elif kind == "AnimalPen": animal_pen_count += 1
-            elif kind == "LumberMill": mill_count += 1
-        food += farm_count * (1 if season_index == 3 else 2)
-        food += greenhouse_count * 2
+            if kind == "Farm":
+                farm_output += (1 if season_index == 3 else 2) + mini(2, _count_staff_near(structure, ["Forager", "Cook"]))
+            elif kind == "Greenhouse":
+                greenhouse_output += 2 + mini(3, _count_staff_near(structure, ["Forager", "Cook"]))
+            elif kind == "AnimalPen":
+                animal_pen_count += 1
+        food += farm_output
+        food += greenhouse_output
         food += animal_pen_count
-        wood += mill_count
 
 func _resource_work_target(kind: String) -> Vector3:
     var best_index := -1
