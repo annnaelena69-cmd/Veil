@@ -1567,7 +1567,7 @@ func _make_hud() -> void:
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
 
-    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE", "EXPEDITION", "REGION", "DIPLOMACY", "VEHICLE"]
+    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE", "EXPEDITION", "REGION", "DIPLOMACY", "VEHICLE", "MAINTAIN"]
     var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony, _start_expedition, _travel_region, _open_diplomacy, _toggle_vehicle, _maintain_nearest_structure]
     for i in range(captions.size()):
         var column := i % 7
