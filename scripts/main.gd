@@ -91,30 +91,53 @@ func _process(delta: float) -> void:
     _refresh_hud()
 
 
+
 func _make_main_menu() -> void:
     menu_layer = CanvasLayer.new()
     menu_layer.layer = 20
     add_child(menu_layer)
     var shade := ColorRect.new()
     shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    shade.color = Color(0.015, 0.025, 0.02, 0.94)
+    shade.color = Color(0.015, 0.025, 0.02, 0.56)
     menu_layer.add_child(shade)
+    var panel := ColorRect.new()
+    panel.position = Vector2(0, 0)
+    panel.size = Vector2(430, 720)
+    panel.color = Color(0.018, 0.032, 0.027, 0.9)
+    menu_layer.add_child(panel)
+    var accent := ColorRect.new()
+    accent.position = Vector2(40, 74)
+    accent.size = Vector2(5, 96)
+    accent.color = Color("#b7c98c")
+    menu_layer.add_child(accent)
     var title := Label.new()
     title.text = "VEIL"
-    title.position = Vector2(40, 90)
-    title.add_theme_font_size_override("font_size", 58)
-    title.add_theme_color_override("font_color", Color("#e6e4d4"))
+    title.position = Vector2(62, 66)
+    title.add_theme_font_size_override("font_size", 76)
+    title.add_theme_color_override("font_color", Color("#f1eddb"))
     menu_layer.add_child(title)
     var subtitle := Label.new()
-    subtitle.text = "SURVIVAL • SETTLEMENT • FOUR SEASONS"
-    subtitle.position = Vector2(44, 158)
-    subtitle.add_theme_font_size_override("font_size", 15)
-    subtitle.add_theme_color_override("font_color", Color("#aab79e"))
+    subtitle.text = "SURVIVAL  /  SETTLEMENT  /  FOUR SEASONS"
+    subtitle.position = Vector2(64, 155)
+    subtitle.add_theme_font_size_override("font_size", 13)
+    subtitle.add_theme_color_override("font_color", Color("#b9c5a8"))
     menu_layer.add_child(subtitle)
-    _menu_button(menu_layer, "NEW GAME", 235, _new_game)
-    _menu_button(menu_layer, "CONTINUE", 295, _continue_game)
-    _menu_button(menu_layer, "SETTINGS", 355, _open_settings)
-    _menu_button(menu_layer, "QUIT", 415, _quit_game)
+    var description := Label.new()
+    description.text = "Build a home. Grow a colony.\nPrepare for the changing seasons."
+    description.position = Vector2(64, 205)
+    description.add_theme_font_size_override("font_size", 18)
+    description.add_theme_color_override("font_color", Color("#e0e4d5"))
+    menu_layer.add_child(description)
+    _menu_button(menu_layer, "NEW GAME", 310, _new_game)
+    _menu_button(menu_layer, "CONTINUE", 370, _continue_game)
+    _menu_button(menu_layer, "SETTINGS", 430, _open_settings)
+    _menu_button(menu_layer, "QUIT", 490, _quit_game)
+    var footer := Label.new()
+    footer.text = "ANDROID EDITION  •  ARM64"
+    footer.position = Vector2(64, 660)
+    footer.add_theme_font_size_override("font_size", 12)
+    footer.add_theme_color_override("font_color", Color("#879582"))
+    menu_layer.add_child(footer)
 
 func _menu_button(parent: Node, caption: String, y: float, action: Callable) -> void:
     var b := Button.new()
@@ -353,23 +376,42 @@ func _update_seasonal_effects(delta: float) -> void:
             flake.queue_free()
             snow_nodes.erase(flake)
 
+
 func _make_environment() -> void:
     var world_env := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_SKY
     env.sky = Sky.new()
-    env.sky.sky_material = ProceduralSkyMaterial.new()
+    var sky_material := ProceduralSkyMaterial.new()
+    sky_material.sky_top_color = Color("#344b5a")
+    sky_material.sky_horizon_color = Color("#c4bda3")
+    sky_material.ground_bottom_color = Color("#29352d")
+    sky_material.ground_horizon_color = Color("#8c927d")
+    sky_material.sun_angle_max = 18.0
+    env.sky.sky_material = sky_material
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color("#a6b49a")
-    env.ambient_light_energy = 0.75
+    env.ambient_light_color = Color("#b6c4ad")
+    env.ambient_light_energy = 0.82
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.tonemap_exposure = 1.05
+    env.fog_enabled = true
+    env.fog_light_color = Color("#a9b8a1")
+    env.fog_density = 0.0018
+    env.fog_sky_affect = 0.65
+    env.adjustment_enabled = true
+    env.adjustment_saturation = 1.08
+    env.adjustment_contrast = 1.06
     world_env.environment = env
     add_child(world_env)
     sun = DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-48, -32, 0)
-    sun.light_energy = 1.25
+    sun.light_color = Color("#fff0d5")
+    sun.light_energy = 1.3
     sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 90.0
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
     add_child(sun)
+
 
 func _make_world() -> void:
     var ground_body := StaticBody3D.new()
@@ -377,9 +419,25 @@ func _make_world() -> void:
     var ground_mesh := MeshInstance3D.new()
     var plane := PlaneMesh.new()
     plane.size = Vector2(WORLD_RADIUS * 2.0, WORLD_RADIUS * 2.0)
+    plane.subdivide_width = 24
+    plane.subdivide_depth = 24
     ground_mesh.mesh = plane
     ground_mesh.position.y = -0.14
-    ground_material = _mat(Color("#526d4a"))
+    ground_material = _mat(Color("#91a978"))
+    ground_material.roughness = 1.0
+    var terrain_noise := FastNoiseLite.new()
+    terrain_noise.seed = 48127
+    terrain_noise.frequency = 0.035
+    terrain_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+    terrain_noise.fractal_octaves = 4
+    terrain_noise.fractal_gain = 0.48
+    var terrain_texture := NoiseTexture2D.new()
+    terrain_texture.width = 512
+    terrain_texture.height = 512
+    terrain_texture.seamless = true
+    terrain_texture.noise = terrain_noise
+    ground_material.albedo_texture = terrain_texture
+    ground_material.uv1_scale = Vector3(18.0, 18.0, 1.0)
     ground_mesh.material_override = ground_material
     ground_body.add_child(ground_mesh)
     var floor_shape := CollisionShape3D.new()
@@ -390,27 +448,25 @@ func _make_world() -> void:
     ground_body.add_child(floor_shape)
     add_child(ground_body)
 
-    for i in range(190):
+    for i in range(240):
         var p := Vector3(randf_range(-WORLD_RADIUS + 8, WORLD_RADIUS - 8), 0, randf_range(-WORLD_RADIUS + 8, WORLD_RADIUS - 8))
-        if Vector2(p.x, p.z).length() > 15.0:
-            _make_tree(p, randf_range(0.8, 1.45))
-    for i in range(100):
+        if Vector2(p.x, p.z).length() > 13.0:
+            _make_tree(p, randf_range(0.82, 1.5))
+    for i in range(90):
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
         if Vector2(p.x, p.z).length() > 10.0:
-            _make_rock(p, randf_range(0.6, 1.25))
-    for i in range(70):
+            _make_rock(p, randf_range(0.6, 1.3))
+    for i in range(95):
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
         if Vector2(p.x, p.z).length() > 9.0:
             _make_berry_bush(p)
-    # Ensure visible scenery close to the starting settlement.
     for i in range(24):
         var a := TAU * float(i) / 24.0
-        var near_pos := Vector3(cos(a) * randf_range(9.0, 17.0), 0, sin(a) * randf_range(9.0, 17.0))
+        var near_pos := Vector3(cos(a) * randf_range(10.0, 18.0), 0, sin(a) * randf_range(10.0, 18.0))
         if i % 3 == 0:
             _make_rock(near_pos, randf_range(0.7, 1.0))
         else:
             _make_tree(near_pos, randf_range(0.7, 1.0))
-    # Ruined outposts and supply caches make the surrounding map worth exploring.
     for i in range(7):
         var angle := TAU * float(i) / 7.0
         var p := Vector3(cos(angle) * randf_range(48, 88), 0, sin(angle) * randf_range(48, 88))
@@ -423,33 +479,29 @@ func _make_tree(pos: Vector3, s: float) -> void:
     root.scale = Vector3.ONE * s
     root.add_to_group("veil_trees")
     add_child(root)
-
     var trunk := MeshInstance3D.new()
     var trunk_mesh := CylinderMesh.new()
-    trunk_mesh.top_radius = 0.19
+    trunk_mesh.top_radius = 0.15
     trunk_mesh.bottom_radius = 0.34
-    trunk_mesh.height = 3.15
+    trunk_mesh.height = 3.25
     trunk.mesh = trunk_mesh
-    trunk.position.y = 1.55
+    trunk.position.y = 1.58
     trunk.material_override = _mat(Color("#59402d"))
     root.add_child(trunk)
-
-    # Low-poly branching and layered foliage replace the old single sphere canopy.
-    for branch_index in range(3):
+    for branch_index in range(4):
         var branch := MeshInstance3D.new()
         var branch_mesh := CylinderMesh.new()
-        branch_mesh.top_radius = 0.075
-        branch_mesh.bottom_radius = 0.13
-        branch_mesh.height = 1.25
+        branch_mesh.top_radius = 0.055
+        branch_mesh.bottom_radius = 0.12
+        branch_mesh.height = 1.45
         branch.mesh = branch_mesh
-        branch.position = Vector3([-0.48, 0.42, 0.12][branch_index], 2.05 + branch_index * 0.18, [0.18, -0.28, 0.48][branch_index])
-        branch.rotation_degrees = Vector3(0, branch_index * 65.0, 48.0)
+        branch.position = Vector3([-0.52, 0.48, -0.18, 0.28][branch_index], 2.05 + branch_index * 0.12, [0.18, -0.28, 0.52, -0.5][branch_index])
+        branch.rotation_degrees = Vector3(0, branch_index * 79.0, 48.0)
         branch.material_override = _mat(Color("#604832"))
         root.add_child(branch)
-
-    var leaf_colors := [Color("#315b3b"), Color("#3d7045"), Color("#477d4b")]
-    var canopy_offsets := [Vector3(0, 3.55, 0), Vector3(-0.78, 3.25, 0.12), Vector3(0.72, 3.32, -0.18), Vector3(0.05, 4.12, 0.05)]
-    var canopy_sizes := [Vector3(1.28, 1.15, 1.22), Vector3(0.92, 0.86, 0.94), Vector3(0.96, 0.9, 0.92), Vector3(0.92, 0.86, 0.9)]
+    var leaf_colors := [Color("#244b35"), Color("#315e3d"), Color("#3b7045"), Color("#4b8050")]
+    var canopy_offsets := [Vector3(0, 3.35, 0), Vector3(-0.72, 3.2, 0.12), Vector3(0.72, 3.25, -0.18), Vector3(0.05, 4.0, 0.05), Vector3(-0.35, 3.85, 0.55), Vector3(0.38, 3.72, -0.55)]
+    var canopy_sizes := [Vector3(1.12, 1.0, 1.12), Vector3(0.88, 0.82, 0.9), Vector3(0.9, 0.84, 0.9), Vector3(0.9, 0.84, 0.9), Vector3(0.72, 0.7, 0.78), Vector3(0.76, 0.72, 0.8)]
     for i in range(canopy_offsets.size()):
         var crown := MeshInstance3D.new()
         var crown_mesh := SphereMesh.new()
@@ -460,7 +512,17 @@ func _make_tree(pos: Vector3, s: float) -> void:
         crown.scale = canopy_sizes[i]
         crown.material_override = _mat(leaf_colors[i % leaf_colors.size()])
         root.add_child(crown)
-
+    for i in range(3):
+        var twig := MeshInstance3D.new()
+        var twig_mesh := CylinderMesh.new()
+        twig_mesh.top_radius = 0.025
+        twig_mesh.bottom_radius = 0.045
+        twig_mesh.height = 0.55
+        twig.mesh = twig_mesh
+        twig.position = Vector3(-0.55 + i * 0.5, 2.75 + (i % 2) * 0.18, 0.18)
+        twig.rotation_degrees = Vector3(0, 0, 12.0 * (i - 1))
+        twig.material_override = _mat(Color("#315e3d"))
+        root.add_child(twig)
     _add_resource(pos, "wood", 1)
 
 
@@ -469,9 +531,9 @@ func _make_rock(pos: Vector3, s: float) -> void:
     root.position = pos
     root.scale = Vector3.ONE * s
     add_child(root)
-    var stone_colors := [Color("#737a78"), Color("#858b86"), Color("#626b69")]
-    var offsets := [Vector3(0, 0.48, 0), Vector3(-0.48, 0.3, 0.12), Vector3(0.42, 0.26, -0.22)]
-    var sizes := [Vector3(0.92, 0.72, 0.78), Vector3(0.58, 0.48, 0.52), Vector3(0.52, 0.42, 0.5)]
+    var stone_colors := [Color("#626b69"), Color("#858b86"), Color("#737a78"), Color("#92958e")]
+    var offsets := [Vector3(0, 0.42, 0), Vector3(-0.48, 0.28, 0.12), Vector3(0.42, 0.25, -0.22), Vector3(-0.08, 0.62, -0.22)]
+    var sizes := [Vector3(0.92, 0.66, 0.78), Vector3(0.58, 0.42, 0.52), Vector3(0.52, 0.38, 0.5), Vector3(0.42, 0.3, 0.4)]
     for i in range(offsets.size()):
         var rock := MeshInstance3D.new()
         var mesh := SphereMesh.new()
@@ -480,28 +542,35 @@ func _make_rock(pos: Vector3, s: float) -> void:
         rock.mesh = mesh
         rock.position = offsets[i]
         rock.scale = sizes[i]
-        rock.rotation_degrees = Vector3(float(i * 13), float(i * 37), float(i * 9))
+        rock.rotation_degrees = Vector3(float(i * 17), float(i * 37), float(i * 11))
         rock.material_override = _mat(stone_colors[i])
         root.add_child(rock)
     _add_resource(pos, "stone", 1)
 
+
 func _make_berry_bush(pos: Vector3) -> void:
-    var bush := MeshInstance3D.new()
-    var mesh := SphereMesh.new()
-    mesh.radius = 0.5
-    mesh.height = 0.85
-    bush.mesh = mesh
-    bush.position = pos + Vector3(0, 0.4, 0)
-    bush.material_override = _mat(Color("#547b43"))
-    add_child(bush)
-    for i in range(3):
+    var root := Node3D.new()
+    root.position = pos
+    add_child(root)
+    var bush_colors := [Color("#315b3b"), Color("#416e43"), Color("#527b46")]
+    for i in range(5):
+        var bush := MeshInstance3D.new()
+        var mesh := SphereMesh.new()
+        mesh.radius = 0.42
+        mesh.height = 0.72
+        bush.mesh = mesh
+        bush.position = Vector3(-0.32 + (i % 3) * 0.3, 0.34 + (i % 2) * 0.12, -0.2 + float(i / 3) * 0.34)
+        bush.scale = Vector3(1.0, 0.8, 0.95)
+        bush.material_override = _mat(bush_colors[i % bush_colors.size()])
+        root.add_child(bush)
+    for i in range(5):
         var berry := MeshInstance3D.new()
         var bm := SphereMesh.new()
-        bm.radius = 0.12
+        bm.radius = 0.075
         berry.mesh = bm
-        berry.position = pos + Vector3(randf_range(-0.3, 0.3), randf_range(0.35, 0.65), randf_range(-0.3, 0.3))
-        berry.material_override = _mat(Color("#b95b54"))
-        add_child(berry)
+        berry.position = Vector3(randf_range(-0.4, 0.4), randf_range(0.32, 0.68), randf_range(-0.35, 0.35))
+        berry.material_override = _mat(Color("#a94f48"))
+        root.add_child(berry)
     _add_resource(pos, "food", 1)
 
 func _add_resource(pos: Vector3, kind: String, amount: int) -> void:
@@ -545,7 +614,10 @@ func _make_player() -> void:
     _follow_camera()
     camera.make_current()
 
+
 func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, variant: int) -> void:
+    var skin_color := Color("#9b765e") if not infected else Color("#7b8a70")
+    var dark_color := Color("#302c27") if not infected else Color("#39433a")
     var torso := MeshInstance3D.new()
     var torso_mesh := CapsuleMesh.new()
     torso_mesh.radius = 0.29 if not infected else 0.34
@@ -554,25 +626,45 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
     torso.position.y = 0.02
     torso.material_override = _mat(outfit)
     parent.add_child(torso)
-
+    var collar := MeshInstance3D.new()
+    var collar_mesh := CylinderMesh.new()
+    collar_mesh.top_radius = 0.22
+    collar_mesh.bottom_radius = 0.25
+    collar_mesh.height = 0.12
+    collar.mesh = collar_mesh
+    collar.position.y = 0.39
+    collar.material_override = _mat(outfit.darkened(0.16))
+    parent.add_child(collar)
     var head := MeshInstance3D.new()
     var head_mesh := SphereMesh.new()
     head_mesh.radius = 0.235 if not infected else 0.25
     head.mesh = head_mesh
     head.position = Vector3(0, 0.72, -0.025)
-    head.material_override = _mat(Color("#9b765e") if not infected else Color("#7b8a70"))
+    head.material_override = _mat(skin_color)
     parent.add_child(head)
-
     var hair := MeshInstance3D.new()
     var hair_mesh := SphereMesh.new()
     hair_mesh.radius = 0.245
     hair_mesh.height = 0.2
     hair.mesh = hair_mesh
     hair.position = Vector3(0, 0.88, 0.015)
-    hair.material_override = _mat(Color("#302c27") if not infected else Color("#39433a"))
+    hair.material_override = _mat(dark_color)
     parent.add_child(hair)
-
     for side in [-1.0, 1.0]:
+        var eye := MeshInstance3D.new()
+        var eye_mesh := SphereMesh.new()
+        eye_mesh.radius = 0.028
+        eye.mesh = eye_mesh
+        eye.position = Vector3(side * 0.09, 0.75, -0.235)
+        eye.material_override = _mat(Color("#e7e1d1") if not infected else Color("#c2d89a"))
+        parent.add_child(eye)
+        var pupil := MeshInstance3D.new()
+        var pupil_mesh := SphereMesh.new()
+        pupil_mesh.radius = 0.012
+        pupil.mesh = pupil_mesh
+        pupil.position = Vector3(side * 0.09, 0.75, -0.258)
+        pupil.material_override = _mat(Color("#26231f"))
+        parent.add_child(pupil)
         var arm := MeshInstance3D.new()
         var arm_mesh := CapsuleMesh.new()
         arm_mesh.radius = 0.105
@@ -582,7 +674,14 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         arm.rotation.z = side * -0.12
         arm.material_override = _mat(outfit.darkened(0.18))
         parent.add_child(arm)
-
+        var sleeve := MeshInstance3D.new()
+        var sleeve_mesh := CapsuleMesh.new()
+        sleeve_mesh.radius = 0.13
+        sleeve_mesh.height = 0.3
+        sleeve.mesh = sleeve_mesh
+        sleeve.position = Vector3(side * 0.34, 0.2, 0)
+        sleeve.material_override = _mat(outfit)
+        parent.add_child(sleeve)
         var leg := MeshInstance3D.new()
         var leg_mesh := CapsuleMesh.new()
         leg_mesh.radius = 0.13
@@ -591,7 +690,6 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         leg.position = Vector3(side * 0.16, -0.58, 0)
         leg.material_override = _mat(Color("#3c3933") if not infected else Color("#4a5148"))
         parent.add_child(leg)
-
         var boot := MeshInstance3D.new()
         var boot_mesh := BoxMesh.new()
         boot_mesh.size = Vector3(0.24, 0.16, 0.38)
@@ -599,7 +697,6 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         boot.position = Vector3(side * 0.16, -0.91, -0.07)
         boot.material_override = _mat(Color("#292824"))
         parent.add_child(boot)
-
     if not infected:
         var pack := MeshInstance3D.new()
         var pack_mesh := BoxMesh.new()
@@ -699,41 +796,43 @@ func _recruit_survivor() -> void:
 func _make_points_of_interest() -> void:
     pass
 
+
 func _make_hud() -> void:
     var layer := CanvasLayer.new()
     add_child(layer)
     var panel := ColorRect.new()
-    panel.position = Vector2(12, 10)
-    panel.size = Vector2(700, 112)
-    panel.color = Color(0.025, 0.04, 0.035, 0.82)
+    panel.position = Vector2(14, 12)
+    panel.size = Vector2(650, 92)
+    panel.color = Color(0.025, 0.04, 0.035, 0.86)
     layer.add_child(panel)
     hud = Label.new()
-    hud.position = Vector2(14, 10)
-    hud.add_theme_font_size_override("font_size", 18)
-    hud.add_theme_color_override("font_color", Color("#f1f0df"))
+    hud.position = Vector2(16, 10)
+    hud.add_theme_font_size_override("font_size", 19)
+    hud.add_theme_color_override("font_color", Color("#f4f0df"))
     panel.add_child(hud)
     status_label = Label.new()
-    status_label.position = Vector2(14, 45)
-    status_label.add_theme_font_size_override("font_size", 16)
-    status_label.add_theme_color_override("font_color", Color("#c5d0b9"))
+    status_label.position = Vector2(16, 48)
+    status_label.add_theme_font_size_override("font_size", 15)
+    status_label.add_theme_color_override("font_color", Color("#cbd7bf"))
     panel.add_child(status_label)
     message_label = Label.new()
-    message_label.position = Vector2(18, 132)
+    message_label.position = Vector2(22, 116)
     message_label.add_theme_font_size_override("font_size", 16)
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
-    _add_button(layer, "GATHER", Vector2(-174, -290), Vector2(158, 48), _gather)
-    _add_button(layer, "EAT", Vector2(-174, -236), Vector2(158, 48), _eat)
-    _add_button(layer, "BUILD", Vector2(-174, -182), Vector2(158, 48), _toggle_build)
-    _add_button(layer, "NEXT", Vector2(-174, -128), Vector2(158, 48), _next_build)
-    _add_button(layer, "ROTATE", Vector2(-174, -74), Vector2(158, 48), _rotate_build)
-    _add_button(layer, "PLACE", Vector2(-174, -20), Vector2(158, 48), _place_build)
-    _add_button(layer, "ATTACK", Vector2(-174, 34), Vector2(158, 48), _attack)
-    _add_button(layer, "SCAVENGE", Vector2(-174, 88), Vector2(158, 48), _scavenge)
-    _add_button(layer, "JOB", Vector2(-174, 142), Vector2(158, 48), _cycle_job)
-    _add_button(layer, "RECRUIT", Vector2(-174, 196), Vector2(158, 48), _recruit_survivor)
-    _add_button(layer, "SAVE", Vector2(-174, 250), Vector2(158, 48), _save_game)
-    _add_button(layer, "MENU", Vector2(-174, 304), Vector2(158, 48), _show_main_menu)
+    var sidebar := ColorRect.new()
+    sidebar.anchor_left = 1.0
+    sidebar.anchor_right = 1.0
+    sidebar.anchor_top = 1.0
+    sidebar.anchor_bottom = 1.0
+    sidebar.position = Vector2(-166, -552)
+    sidebar.size = Vector2(154, 540)
+    sidebar.color = Color(0.025, 0.04, 0.035, 0.72)
+    layer.add_child(sidebar)
+    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "MENU"]
+    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _show_main_menu]
+    for i in range(captions.size()):
+        _add_button(layer, captions[i], Vector2(-158, -520 + i * 43), Vector2(146, 37), actions[i])
 
 func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_size: Vector2, action: Callable) -> void:
     var b := Button.new()
