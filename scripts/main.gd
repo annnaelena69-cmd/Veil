@@ -1119,7 +1119,142 @@ func _assign_survivor_housing() -> void:
             survivor.set_meta("home_position", survivor.global_position)
         slots += 1
 
-func _update_social_life(delta: float) -> void:
+func _update_npc_team_support(delta: float) -> void:
+    # Shift-based perimeter patrols: guards use watchtowers at night and patrol outside by day.
+    for npc in npc_nodes:
+        if not is_instance_valid(npc):
+            continue
+        var role := String(npc.get_meta("role", "Gatherer"))
+        var personality := String(npc.get_meta("personality", "Practical"))
+        var patient_name := String(npc.get_meta("evac_patient", ""))
+        if patient_name != "":
+            var patient: CharacterBody3D = null
+            for candidate in npc_nodes:
+                if candidate.name == patient_name and is_instance_valid(candidate):
+                    patient = candidate
+                    break
+            if patient == null:
+                npc.set_meta("evac_patient", "")
+                npc.set_meta("evac_picked_up", false)
+            else:
+                var picked_up := bool(npc.get_meta("evac_picked_up", false))
+                if not picked_up:
+                    npc.set_meta("target", patient.global_position)
+                    npc.set_meta("state", "Rescue")
+                    if npc.global_position.distance_to(patient.global_position) < 2.3:
+                        npc.set_meta("evac_picked_up", true)
+                        patient.set_meta("state", "Being Evacuated")
+                        patient.set_meta("evac_carrier", npc.name)
+                        patient.set_collision_layer(0)
+                        patient.set_collision_mask(0)
+                        picked_up = true
+                if picked_up:
+                    var safe_pos: Vector3 = npc.get_meta("evac_target", npc.global_position)
+                    patient.global_position = npc.global_position + Vector3(0, 0.85, 0)
+                    npc.set_meta("target", safe_pos)
+                    npc.set_meta("state", "Evacuating")
+                    if npc.global_position.distance_to(safe_pos) < 2.4:
+                        patient.global_position = safe_pos + Vector3(1.1, 0.0, 0.0)
+                        patient.set_collision_layer(1)
+                        patient.set_collision_mask(1)
+                        patient.set_meta("state", "Recovering")
+                        patient.set_meta("health", minf(100.0, float(patient.get_meta("health", 20.0)) + 8.0))
+                        patient.set_meta("evac_carrier", "")
+                        npc.set_meta("evac_patient", "")
+                        npc.set_meta("evac_picked_up", false)
+                        npc.set_meta("state", "Working")
+                        npc.set_meta("think", 0.1)
+                        _say(npc.name + " evacuated " + patient.name + " to safety.")
+            continue
+        if float(npc.get_meta("health", 100.0)) <= 32.0:
+            continue
+        if role == "Guard" or personality == "Brave":
+            if _is_night():
+                var tower: Node3D = null
+                var tower_distance := 99999.0
+                for structure in built_nodes:
+                    if is_instance_valid(structure) and String(structure.get_meta("kind", "")) == "Watchtower":
+                        var td := npc.global_position.distance_to(structure.global_position)
+                        if td < tower_distance:
+                            tower_distance = td
+                            tower = structure
+                if tower != null and String(npc.get_meta("state", "")) not in ["Defending", "Taking Cover", "Rescue", "Evacuating"]:
+                    npc.set_meta("target", tower.global_position + Vector3(2.0, 0.95, 1.0))
+                    npc.set_meta("state", "Night Watch")
+            elif String(npc.get_meta("state", "")) == "Night Watch":
+                npc.set_meta("state", "Patrolling")
+                npc.set_meta("target", Vector3(randf_range(-18, 18), 0.95, randf_range(-18, 18)))
+
+    # Any available survivor can rescue a critically wounded colony member.
+    for patient in npc_nodes:
+        if not is_instance_valid(patient) or float(patient.get_meta("health", 100.0)) > 30.0:
+            continue
+        if String(patient.get_meta("state", "")) == "Being Evacuated":
+            continue
+        var carrier: CharacterBody3D = null
+        var nearest := 16.0
+        for candidate in npc_nodes:
+            if candidate == patient or not is_instance_valid(candidate):
+                continue
+            if String(candidate.get_meta("evac_patient", "")) != "":
+                continue
+            if float(candidate.get_meta("health", 100.0)) < 55.0:
+                continue
+            var state := String(candidate.get_meta("state", ""))
+            if state in ["Defending", "Taking Cover", "Rescue", "Evacuating", "Treating"]:
+                continue
+            var d := candidate.global_position.distance_to(patient.global_position)
+            if d < nearest:
+                nearest = d
+                carrier = candidate
+        if carrier != null:
+            var safe_position: Vector3 = carrier.get_meta("home_position", carrier.global_position)
+            var safe_distance := carrier.global_position.distance_to(safe_position)
+            for structure in built_nodes:
+                if not is_instance_valid(structure):
+                    continue
+                if String(structure.get_meta("kind", "")) in ["Hospital", "Clinic", "Barracks", "House", "SnowShelter"]:
+                    var sd := carrier.global_position.distance_to(structure.global_position)
+                    if sd < safe_distance or safe_distance < 1.0:
+                        safe_distance = sd
+                        safe_position = structure.global_position + Vector3(1.0, 0.0, 1.0)
+            carrier.set_meta("evac_patient", patient.name)
+            carrier.set_meta("evac_target", safe_position)
+            carrier.set_meta("evac_picked_up", false)
+            carrier.set_meta("target", patient.global_position)
+            carrier.set_meta("state", "Rescue")
+            carrier.set_meta("think", 0.1)
+            _say(carrier.name + " is responding to " + patient.name + "'s emergency.")
+
+    # Nearby guards coordinate instead of fighting as isolated units.
+    for zombie in zombie_nodes:
+        if not is_instance_valid(zombie):
+            continue
+        var defenders: Array[CharacterBody3D] = []
+        for npc in npc_nodes:
+            if not is_instance_valid(npc):
+                continue
+            var can_defend := String(npc.get_meta("role", "")) == "Guard" or String(npc.get_meta("personality", "")) == "Brave"
+            if can_defend and npc.global_position.distance_to(zombie.global_position) < 18.0:
+                defenders.append(npc)
+        if defenders.size() >= 2:
+            zombie.set_meta("ai_state", "Engaged")
+            for defender in defenders:
+                if String(defender.get_meta("state", "")) not in ["Rescue", "Evacuating"]:
+                    defender.set_meta("state", "Defending")
+                    defender.set_meta("target", zombie.global_position)
+                    var cooldown := maxf(0.0, float(defender.get_meta("combat_cooldown", 0.0)) - delta)
+                    defender.set_meta("combat_cooldown", cooldown)
+                    if cooldown <= 0.0 and defender.global_position.distance_to(zombie.global_position) < 2.8:
+                        var damage := 4.0 if String(defender.get_meta("role", "")) == "Guard" else 3.0
+                        zombie.set_meta("health", float(zombie.get_meta("health", 30.0)) - damage)
+                        defender.set_meta("combat_cooldown", 1.4)
+            if float(zombie.get_meta("health", 30.0)) <= 0.0:
+                zombie_nodes.erase(zombie)
+                zombie.queue_free()
+                _say("A survivor team coordinated and secured the perimeter.")
+
+func _update_social_life(delta: float) -> void
     for i in range(npc_nodes.size()):
         var first: CharacterBody3D = npc_nodes[i]
         if not is_instance_valid(first):
@@ -1359,7 +1494,10 @@ func _update_survivors(delta: float) -> void:
         var is_night_time := _is_night()
         var weather_shelter := active_weather_event in ["Heavy Rain", "Blizzard", "Thunderstorm"]
         var assigned_home: Vector3 = npc.get_meta("home_position", npc.position)
-        var urgent_ai_state := String(npc.get_meta("state", "")) in ["Treating", "Defending", "Taking Cover"]
+        if nearest_threat == null and String(npc.get_meta("state", "")) in ["Defending", "Taking Cover"]:
+            npc.set_meta("state", "Working")
+            think = 0.05
+        var urgent_ai_state := String(npc.get_meta("state", "")) in ["Treating", "Defending", "Taking Cover", "Rescue", "Evacuating", "Being Evacuated"]
         if not urgent_ai_state and (think <= 0.0 or npc.position.distance_to(target) < 1.2):
             if npc.position.distance_to(target) < 1.5 and String(npc.get_meta("state", "")) == "Working":
                 _complete_npc_work(npc, String(npc.get_meta("role")))
@@ -1616,7 +1754,11 @@ func _survivor_work_target(role: String) -> Vector3:
         "Forager":
             return _resource_work_target("food")
         "Guard":
-            return Vector3(randf_range(-12, 12), 0.95, randf_range(-12, 12))
+            if _is_night():
+                for structure in built_nodes:
+                    if is_instance_valid(structure) and String(structure.get_meta("kind", "")) == "Watchtower":
+                        return structure.global_position + Vector3(2.0, 0.95, 1.0)
+            return Vector3(randf_range(-18, 18), 0.95, randf_range(-18, 18))
         "WaterCarrier":
             return Vector3(randf_range(-10, 10), 0.95, randf_range(-10, 10))
         "Cook":
