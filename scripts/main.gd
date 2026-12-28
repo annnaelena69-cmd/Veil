@@ -64,6 +64,7 @@ var fps_limit := 60
 var graphics_quality := 1
 var snow_nodes: Array[MeshInstance3D] = []
 var seasonal_visual_root: Node3D
+var region_visual_root: Node3D
 var season_visuals_built := false
 var expedition_timer := 0.0
 var expedition_team: Array[String] = []
@@ -2117,11 +2118,73 @@ func _travel_region() -> void:
     region_index = (region_index + 1) % region_names.size()
     var region_colors := [Color("#91a978"), Color("#a9c6d8"), Color("#9b7967"), Color("#6f8b72"), Color("#777b78"), Color("#7596a0")]
     ground_material.albedo_color = region_colors[region_index]
+    _build_region_landmarks()
     player.global_position = Vector3(0, 1.0, 0)
     if region_index == 1:
         season_index = 3
         _update_season(true)
     _say("Travelled to %s. Regional conditions and supply opportunities have changed." % region_names[region_index])
+
+func _build_region_landmarks() -> void:
+    if not is_instance_valid(region_visual_root):
+        region_visual_root = Node3D.new()
+        region_visual_root.name = "RegionalLandmarks"
+        add_child(region_visual_root)
+    for child in region_visual_root.get_children():
+        child.queue_free()
+    var palette := [
+        [Color("#718d5c"), Color("#c5a16a"), Color("#4b6847")],
+        [Color("#b9d0df"), Color("#e6eef2"), Color("#708b9c")],
+        [Color("#665b55"), Color("#a16d54"), Color("#393b3b")],
+        [Color("#365b43"), Color("#71875c"), Color("#4a392d")],
+        [Color("#686c70"), Color("#99958a"), Color("#494b50")],
+        [Color("#527c82"), Color("#9aa879"), Color("#48645a")]
+    ]
+    var colors: Array = palette[region_index]
+    for i in range(22):
+        var pos := Vector3(randf_range(-WORLD_RADIUS + 10.0, WORLD_RADIUS - 10.0), 0.0, randf_range(-WORLD_RADIUS + 10.0, WORLD_RADIUS - 10.0))
+        if Vector2(pos.x, pos.z).length() < 14.0:
+            continue
+        var landmark := Node3D.new()
+        landmark.position = pos
+        region_visual_root.add_child(landmark)
+        if region_index == 1:
+            _box(landmark, Vector3(0, 0.16, 0), Vector3(randf_range(1.2, 2.8), 0.32, randf_range(1.2, 2.8)), colors[0])
+            _box(landmark, Vector3(0, 0.9, 0), Vector3(0.34, 1.5, 0.34), colors[1])
+            _box(landmark, Vector3(0, 1.7, 0), Vector3(0.72, 0.3, 0.72), colors[2])
+        elif region_index == 2:
+            _box(landmark, Vector3(0, 0.35, 0), Vector3(randf_range(1.0, 2.2), 0.7, randf_range(1.0, 2.2)), colors[0])
+            _box(landmark, Vector3(0.3, 0.85, 0.2), Vector3(0.55, 0.45, 0.55), colors[1])
+        elif region_index == 3:
+            var pine := MeshInstance3D.new()
+            var cone := CylinderMesh.new()
+            cone.top_radius = 0.0
+            cone.bottom_radius = 0.9
+            cone.height = 3.0
+            pine.mesh = cone
+            pine.position.y = 1.5
+            pine.material_override = _mat(colors[0])
+            landmark.add_child(pine)
+            _box(landmark, Vector3(0, 0.65, 0), Vector3(0.28, 1.3, 0.28), colors[2])
+        elif region_index == 4:
+            _box(landmark, Vector3(0, 0.55, 0), Vector3(2.1, 1.1, 1.7), colors[0])
+            _box(landmark, Vector3(0.35, 1.25, 0), Vector3(0.45, 0.4, 0.45), colors[1])
+        elif region_index == 5:
+            for reed in range(4):
+                var stem := MeshInstance3D.new()
+                var stem_mesh := CylinderMesh.new()
+                stem_mesh.top_radius = 0.025
+                stem_mesh.bottom_radius = 0.055
+                stem_mesh.height = randf_range(1.0, 1.8)
+                stem.mesh = stem_mesh
+                stem.position = Vector3(randf_range(-0.6, 0.6), stem_mesh.height * 0.5, randf_range(-0.6, 0.6))
+                stem.material_override = _mat(colors[1])
+                landmark.add_child(stem)
+        else:
+            _box(landmark, Vector3(0, 0.22, 0), Vector3(1.5, 0.44, 1.5), colors[0])
+            _box(landmark, Vector3(0.2, 0.62, 0.1), Vector3(0.45, 0.8, 0.45), colors[2])
+    _say("Regional landscape generated: %s." % region_names[region_index])
+
 
 func _open_diplomacy() -> void:
     if wood >= 4:
