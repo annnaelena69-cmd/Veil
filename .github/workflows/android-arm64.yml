@@ -55,6 +55,40 @@ jobs:
           use-dotnet: false
           include-templates: true
 
+      - name: Verify Godot templates, Java 17, and ETC2 ASTC
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_VERSION="$(godot --version)"
+          echo "Godot version: $GODOT_VERSION"
+          case "$GODOT_VERSION" in
+            4.4.1.stable.official.*) ;;
+            *) echo "Expected Godot 4.4.1 stable, got: $GODOT_VERSION"; exit 1 ;;
+          esac
+
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          echo "Export template directory: $TEMPLATE_DIR"
+          test -s "$TEMPLATE_DIR/android_debug.apk"
+          test -s "$TEMPLATE_DIR/android_release.apk"
+          test -s "$TEMPLATE_DIR/version.txt"
+          echo "Installed template version:"
+          cat "$TEMPLATE_DIR/version.txt"
+          grep -q '^4\\.4\\.1\\.stable' "$TEMPLATE_DIR/version.txt"
+
+          echo "Java:"
+          java -version
+          test -x "$JAVA_HOME/bin/java"
+          "$JAVA_HOME/bin/java" -version
+
+          echo "Android SDK: $ANDROID_HOME"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -d "$ANDROID_HOME/ndk/27.2.12479018"
+
+          echo "Android ETC2/ASTC project setting:"
+          grep -F 'textures/vram_compression/import_etc2_astc=true' project.godot
+
       - name: Configure Godot Android SDK paths and debug signing
         shell: bash
         run: |
@@ -108,6 +142,15 @@ jobs:
           test -s build/VEIL-arm64.apk
           file build/VEIL-arm64.apk
           ls -lh build/VEIL-arm64.apk
+
+      - name: Upload export diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VEIL-Android-Export-Log
+          path: build/export.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
