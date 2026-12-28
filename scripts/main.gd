@@ -242,38 +242,73 @@ func _follow_camera() -> void:
 func _make_survivors() -> void:
     var names := ["Mira", "Jonas", "Rafi", "Nara", "Dimas"]
     var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
+    var colors := [Color("#8b9d78"), Color("#9b806b"), Color("#7c8eaa"), Color("#b08c68"), Color("#8d879d")]
     for i in range(names.size()):
-        var npc := CharacterBody3D.new()
-        npc.name = names[i]
-        npc.position = Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7))
-        add_child(npc)
-        var collision := CollisionShape3D.new()
-        var shape := CapsuleShape3D.new()
-        shape.radius = 0.36
-        shape.height = 1.6
-        collision.shape = shape
-        npc.add_child(collision)
-        var model := MeshInstance3D.new()
-        var cm := CapsuleMesh.new()
-        cm.radius = 0.36
-        cm.height = 1.6
-        model.mesh = cm
-        model.material_override = _mat([Color("#8b9d78"), Color("#9b806b"), Color("#7c8eaa"), Color("#b08c68"), Color("#8d879d")][i])
-        npc.add_child(model)
-        var label := Label3D.new()
-        label.text = names[i] + " • " + roles[i]
-        label.position.y = 1.35
-        label.font_size = 30
-        label.modulate = Color("#f4efdc")
-        npc.add_child(label)
-        npc.set_meta("role", roles[i])
-        npc.set_meta("hunger", randf_range(65, 100))
-        npc.set_meta("energy", randf_range(65, 100))
-        npc.set_meta("health", 100.0)
-        npc.set_meta("target", npc.position)
-        npc.set_meta("think", randf_range(1, 3))
-        npc.set_meta("state", "Working")
-        npc_nodes.append(npc)
+        _spawn_survivor(names[i], roles[i], Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7)), colors[i])
+
+func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector3, tint: Color) -> void:
+    var npc := CharacterBody3D.new()
+    npc.name = survivor_name
+    npc.position = spawn_position
+    add_child(npc)
+    var collision := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.radius = 0.36
+    shape.height = 1.6
+    collision.shape = shape
+    npc.add_child(collision)
+    var model := MeshInstance3D.new()
+    var cm := CapsuleMesh.new()
+    cm.radius = 0.36
+    cm.height = 1.6
+    model.mesh = cm
+    model.material_override = _mat(tint)
+    npc.add_child(model)
+    var label := Label3D.new()
+    label.text = survivor_name + " • " + role
+    label.position.y = 1.35
+    label.font_size = 30
+    label.modulate = Color("#f4efdc")
+    npc.add_child(label)
+    npc.set_meta("role", role)
+    npc.set_meta("hunger", randf_range(65.0, 100.0))
+    npc.set_meta("energy", randf_range(65.0, 100.0))
+    npc.set_meta("health", 100.0)
+    npc.set_meta("target", spawn_position)
+    npc.set_meta("think", randf_range(1.0, 3.0))
+    npc.set_meta("state", "Working")
+    npc_nodes.append(npc)
+
+func _recruit_survivor() -> void:
+    var nearby_outpost := false
+    for poi in poi_nodes:
+        if player.global_position.distance_to(poi.position) <= 9.0:
+            nearby_outpost = true
+            break
+    if not nearby_outpost:
+        _say("Cari penyintas di outpost yang ditandai, lalu tekan RECRUIT.")
+        return
+    var house_count := 0
+    for structure in built_nodes:
+        if String(structure.get_meta("kind", "")) == "House":
+            house_count += 1
+    var population_limit := 5 + house_count * 2
+    if npc_nodes.size() >= population_limit:
+        _say("Kapasitas koloni penuh. Bangun rumah untuk menampung lebih banyak penyintas.")
+        return
+    if food < 3:
+        _say("Butuh 3 makanan untuk menyiapkan bekal penyintas baru.")
+        return
+    food -= 3
+    var new_number := npc_nodes.size() + 1
+    var new_name := "Survivor %02d" % new_number
+    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
+    var colors := [Color("#8b9d78"), Color("#9b806b"), Color("#7c8eaa"), Color("#b08c68"), Color("#8d879d")]
+    var role_index := (new_number - 1) % roles.size()
+    var spawn_position := player.global_position + Vector3(randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0))
+    spawn_position.y = 0.95
+    _spawn_survivor(new_name, roles[role_index], spawn_position, colors[role_index])
+    _say(new_name + " joined your colony. Population: %d/%d" % [npc_nodes.size(), population_limit])
 
 func _make_points_of_interest() -> void:
     pass
@@ -310,6 +345,7 @@ func _make_hud() -> void:
     _add_button(layer, "ATTACK", Vector2(-174, 34), Vector2(158, 48), _attack)
     _add_button(layer, "SCAVENGE", Vector2(-174, 88), Vector2(158, 48), _scavenge)
     _add_button(layer, "JOB", Vector2(-174, 142), Vector2(158, 48), _cycle_job)
+    _add_button(layer, "RECRUIT", Vector2(-174, 196), Vector2(158, 48), _recruit_survivor)
 
 func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_size: Vector2, action: Callable) -> void:
     var b := Button.new()
