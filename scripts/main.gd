@@ -65,6 +65,9 @@ var graphics_quality := 1
 var snow_nodes: Array[MeshInstance3D] = []
 var seasonal_visual_root: Node3D
 var season_visuals_built := false
+var expedition_timer := 0.0
+var expedition_team: Array[String] = []
+var expedition_site := ""
 
 func _ready() -> void:
     randomize()
@@ -87,6 +90,7 @@ func _process(delta: float) -> void:
     _follow_camera()
     _update_survivors(delta)
     _update_social_life(delta)
+    _update_expedition(delta)
     _update_zombies(delta)
     _update_survival(delta)
     _update_colony_needs(delta)
@@ -287,6 +291,9 @@ func _save_game() -> void:
     cfg.set_value("world", "day", day_number)
     cfg.set_value("world", "clock", day_clock)
     cfg.set_value("world", "season", season_index)
+    cfg.set_value("expedition", "timer", expedition_timer)
+    cfg.set_value("expedition", "team", expedition_team)
+    cfg.set_value("expedition", "site", expedition_site)
     cfg.set_value("player", "position", player.global_position)
     cfg.set_value("player", "health", player_health)
     cfg.set_value("player", "hunger", player_hunger)
@@ -335,6 +342,11 @@ func _load_game() -> void:
     day_number = int(cfg.get_value("world", "day", 1))
     day_clock = float(cfg.get_value("world", "clock", 75.0))
     season_index = int(cfg.get_value("world", "season", 0))
+    expedition_timer = float(cfg.get_value("expedition", "timer", 0.0))
+    expedition_team.clear()
+    for team_member in cfg.get_value("expedition", "team", []):
+        expedition_team.append(String(team_member))
+    expedition_site = String(cfg.get_value("expedition", "site", ""))
     player.global_position = cfg.get_value("player", "position", Vector3.ZERO)
     player_health = float(cfg.get_value("player", "health", 100.0))
     player_hunger = float(cfg.get_value("player", "hunger", 100.0))
@@ -1059,8 +1071,8 @@ func _make_hud() -> void:
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
 
-    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE"]
-    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony]
+    var captions := ["GATHER", "EAT", "BUILD", "NEXT", "ROTATE", "PLACE", "ATTACK", "SCAVENGE", "JOB", "RECRUIT", "SAVE", "INTERACT", "MENU", "TRADE", "EXPEDITION"]
+    var actions: Array[Callable] = [_gather, _eat, _toggle_build, _next_build, _rotate_build, _place_build, _attack, _scavenge, _cycle_job, _recruit_survivor, _save_game, _interact_building, _show_main_menu, _trade_colony, _start_expedition]
     for i in range(captions.size()):
         var column := i % 7
         var row := int(i / 7)
@@ -1987,6 +1999,58 @@ func _cycle_job() -> void:
             break
     _say(npc.name + " assigned to " + next_role + " / " + _work_group_for_role(next_role) + ". Teams of 2+ gain a work bonus.")
     selected_survivor_index = (selected_survivor_index + 1) % npc_nodes.size()
+
+func _start_expedition() -> void:
+    if expedition_timer > 0.0:
+        _say("Expedition active: %s — %.0f seconds remaining." % [expedition_site, expedition_timer])
+        return
+    var candidates: Array[CharacterBody3D] = []
+    for survivor in npc_nodes:
+        if is_instance_valid(survivor) and float(survivor.get_meta("health", 100.0)) >= 45.0 and float(survivor.get_meta("infection", 0.0)) < 35.0:
+            candidates.append(survivor)
+    if candidates.size() < 2:
+        _say("Need at least 2 healthy survivors for an expedition.")
+        return
+    if food < 3 or water < 3:
+        _say("Expedition requires 3 food and 3 water for supplies.")
+        return
+    food -= 3
+    water -= 3
+    expedition_team.clear()
+    for i in range(mini(3, candidates.size())):
+        expedition_team.append(candidates[i].name)
+        candidates[i].set_meta("energy", maxf(0.0, float(candidates[i].get_meta("energy", 100.0)) - 18.0))
+    var sites := ["Abandoned Farm", "Riverside Depot", "Old Ranger Station", "Overgrown Village"]
+    expedition_site = sites[randi_range(0, sites.size() - 1)]
+    expedition_timer = 75.0
+    _say("Expedition departed for %s with %d survivors." % [expedition_site, expedition_team.size()])
+
+func _update_expedition(delta: float) -> void:
+    if expedition_timer <= 0.0:
+        return
+    expedition_timer = maxf(0.0, expedition_timer - delta)
+    if expedition_timer > 0.0:
+        return
+    var success_chance := clampf(0.72 - float(expedition_team.size() - 2) * 0.04, 0.55, 0.8)
+    if randf() <= success_chance:
+        var gained_wood := randi_range(4, 9)
+        var gained_stone := randi_range(2, 5)
+        var gained_food := randi_range(3, 7)
+        wood += gained_wood
+        stone += gained_stone
+        food += gained_food
+        planks += randi_range(1, 3)
+        _say("Expedition returned from %s: +%d wood, +%d stone, +%d food and planks." % [expedition_site, gained_wood, gained_stone, gained_food])
+    else:
+        var injured_name := expedition_team[randi_range(0, expedition_team.size() - 1)] if not expedition_team.is_empty() else ""
+        for survivor in npc_nodes:
+            if survivor.name == injured_name:
+                survivor.set_meta("health", maxf(20.0, float(survivor.get_meta("health", 100.0)) - 20.0))
+                survivor.set_meta("morale", maxf(0.0, float(survivor.get_meta("morale", 75.0)) - 12.0))
+                break
+        _say("Expedition at %s met danger. %s returned injured; supplies were lost." % [expedition_site, injured_name])
+    expedition_team.clear()
+    expedition_site = ""
 
 func _trade_colony() -> void:
     var has_market := false
