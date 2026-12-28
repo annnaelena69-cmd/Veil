@@ -1,41 +1,69 @@
 extends Node3D
 
-# VEIL — procedural 3D survival sandbox.
-# All meshes are generated from built-in primitives so the project has no external asset dependency.
+# VEIL — isometric survival colony prototype for Android ARM64.
+# Procedural primitives keep the project self-contained.
 
 const WORLD_RADIUS := 115.0
-const MOVE_SPEED := 5.8
-const NPC_COUNT := 5
+const MOVE_SPEED := 6.0
+const DAY_LENGTH := 240.0
+const MAX_ZOMBIES := 10
+const BUILD_TYPES := ["House", "Fence", "Storage", "Workshop", "Farm", "Watchtower"]
 
 var player: CharacterBody3D
 var camera: Camera3D
+var sun: DirectionalLight3D
 var hud: Label
 var status_label: Label
-var wood := 0
-var stone := 0
-var berries := 0
+var message_label: Label
+var wood := 12
+var stone := 8
+var food := 8
 var planks := 0
-var day_clock := 0.0
-var day_duration := 180.0
+var player_health := 100.0
+var player_hunger := 100.0
+var day_clock := 75.0
 var joystick := Vector2.ZERO
 var active_touch := -1
 var touch_origin := Vector2.ZERO
 var build_mode := false
-var build_kind := "Shelter"
+var build_index := 0
+var build_rotation := 0.0
+var build_preview: Node3D
 var npc_nodes: Array[CharacterBody3D] = []
+var zombie_nodes: Array[CharacterBody3D] = []
 var resource_nodes: Array[Dictionary] = []
 var built_nodes: Array[Node3D] = []
-var message := "Explore, gather resources, meet survivors and build your camp."
-var message_left := 6.0
+var poi_nodes: Array[Dictionary] = []
+var message := "Explore the valley. Build a safe settlement before night."
+var message_left := 8.0
 var gather_cooldown := 0.0
-var camera_yaw := 0.0
+var attack_cooldown := 0.0
+var zombie_spawn_timer := 10.0
+var day_number := 1
+var night_was_active := false
 
 func _ready() -> void:
     randomize()
     _make_environment()
+    _make_world()
     _make_player()
     _make_survivors()
+    _make_points_of_interest()
     _make_hud()
+    _refresh_hud()
+
+func _process(delta: float) -> void:
+    _move_player(delta)
+    _update_survivors(delta)
+    _update_zombies(delta)
+    _update_survival(delta)
+    _update_day_night(delta)
+    gather_cooldown = maxf(0.0, gather_cooldown - delta)
+    attack_cooldown = maxf(0.0, attack_cooldown - delta)
+    message_left = maxf(0.0, message_left - delta)
+    if message_label:
+        message_label.text = message if message_left > 0.0 else ("PLACEMENT: " + BUILD_TYPES[build_index] if build_mode else "Left side: move  •  Explore marked sites  •  Survive the night")
+    _update_build_preview()
     _refresh_hud()
 
 func _make_environment() -> void:
@@ -45,327 +73,597 @@ func _make_environment() -> void:
     env.sky = Sky.new()
     env.sky.sky_material = ProceduralSkyMaterial.new()
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(0.62, 0.69, 0.62)
-    env.ambient_light_energy = 0.8
+    env.ambient_light_color = Color("#a6b49a")
+    env.ambient_light_energy = 0.75
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     world_env.environment = env
     add_child(world_env)
-
-    var sun := DirectionalLight3D.new()
+    sun = DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-48, -32, 0)
     sun.light_energy = 1.25
     sun.shadow_enabled = true
     add_child(sun)
 
-    var ground := MeshInstance3D.new()
+func _make_world() -> void:
+    var ground_body := StaticBody3D.new()
+    ground_body.name = "WorldGround"
+    var ground_mesh := MeshInstance3D.new()
     var plane := PlaneMesh.new()
     plane.size = Vector2(WORLD_RADIUS * 2.0, WORLD_RADIUS * 2.0)
-    ground.mesh = plane
-    ground.position.y = -0.12
-    var grass := StandardMaterial3D.new()
-    grass.albedo_color = Color("#526d4a")
-    grass.roughness = 1.0
-    ground.material_override = grass
-    add_child(ground)
+    ground_mesh.mesh = plane
+    ground_mesh.position.y = -0.14
+    ground_mesh.material_override = _mat(Color("#526d4a"))
+    ground_body.add_child(ground_mesh)
+    var floor_shape := CollisionShape3D.new()
+    var floor_box := BoxShape3D.new()
+    floor_box.size = Vector3(WORLD_RADIUS * 2.0, 0.25, WORLD_RADIUS * 2.0)
+    floor_shape.shape = floor_box
+    floor_shape.position.y = -0.14
+    ground_body.add_child(floor_shape)
+    add_child(ground_body)
 
-    # A broad, walkable forest with a clearing around the starting camp.
-    for i in range(165):
+    for i in range(190):
         var p := Vector3(randf_range(-WORLD_RADIUS + 8, WORLD_RADIUS - 8), 0, randf_range(-WORLD_RADIUS + 8, WORLD_RADIUS - 8))
-        if Vector2(p.x, p.z).length() < 14.0:
-            continue
-        _make_tree(p, randf_range(0.78, 1.35))
-    for i in range(95):
+        if Vector2(p.x, p.z).length() > 15.0:
+            _make_tree(p, randf_range(0.8, 1.45))
+    for i in range(100):
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
-        if Vector2(p.x, p.z).length() < 9.0:
-            continue
-        _make_rock(p, randf_range(0.55, 1.2))
-    for i in range(55):
+        if Vector2(p.x, p.z).length() > 10.0:
+            _make_rock(p, randf_range(0.6, 1.25))
+    for i in range(70):
         var p := Vector3(randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5), 0, randf_range(-WORLD_RADIUS + 5, WORLD_RADIUS - 5))
-        if Vector2(p.x, p.z).length() < 8.0:
-            continue
-        _make_resource(p, "berry")
+        if Vector2(p.x, p.z).length() > 9.0:
+            _make_berry_bush(p)
+    # Ruined outposts and supply caches make the surrounding map worth exploring.
+    for i in range(7):
+        var angle := TAU * float(i) / 7.0
+        var p := Vector3(cos(angle) * randf_range(48, 88), 0, sin(angle) * randf_range(48, 88))
+        _make_ruin(p, i)
 
-func _make_tree(pos: Vector3, scale_factor: float) -> void:
+func _make_tree(pos: Vector3, s: float) -> void:
     var root := Node3D.new()
     root.position = pos
-    root.scale = Vector3.ONE * scale_factor
+    root.scale = Vector3.ONE * s
     add_child(root)
-    var trunk := MeshInstance3D.new()
-    var trunk_mesh := CylinderMesh.new()
-    trunk_mesh.top_radius = 0.24
-    trunk_mesh.bottom_radius = 0.34
-    trunk_mesh.height = 2.8
-    trunk.mesh = trunk_mesh
-    trunk.position.y = 1.4
-    trunk.material_override = _mat(Color("#594331"))
-    root.add_child(trunk)
+    _box(root, Vector3(0, 1.35, 0), Vector3(0.55, 2.7, 0.55), Color("#604832"))
     var crown := MeshInstance3D.new()
-    var crown_mesh := SphereMesh.new()
-    crown_mesh.radius = 1.75
-    crown_mesh.height = 3.5
-    crown.mesh = crown_mesh
-    crown.position.y = 3.6
+    var mesh := SphereMesh.new()
+    mesh.radius = 1.65
+    mesh.height = 3.3
+    crown.mesh = mesh
+    crown.position.y = 3.4
     crown.material_override = _mat(Color("#315b3b"))
     root.add_child(crown)
-    _add_resource_area(pos, "wood", 1)
+    _add_resource(pos, "wood", 1)
 
-func _make_rock(pos: Vector3, scale_factor: float) -> void:
+func _make_rock(pos: Vector3, s: float) -> void:
     var rock := MeshInstance3D.new()
     var mesh := SphereMesh.new()
-    mesh.radius = 0.85
+    mesh.radius = 0.8
     mesh.height = 1.25
     rock.mesh = mesh
-    rock.position = pos + Vector3(0, 0.45 * scale_factor, 0)
-    rock.scale = Vector3(scale_factor, scale_factor * 0.72, scale_factor)
+    rock.position = pos + Vector3(0, 0.45 * s, 0)
+    rock.scale = Vector3(s, s * 0.7, s)
     rock.material_override = _mat(Color("#777d78"))
     add_child(rock)
-    _add_resource_area(pos, "stone", 1)
+    _add_resource(pos, "stone", 1)
 
-func _make_resource(pos: Vector3, kind: String) -> void:
+func _make_berry_bush(pos: Vector3) -> void:
     var bush := MeshInstance3D.new()
     var mesh := SphereMesh.new()
-    mesh.radius = 0.48
-    mesh.height = 0.8
+    mesh.radius = 0.5
+    mesh.height = 0.85
     bush.mesh = mesh
     bush.position = pos + Vector3(0, 0.4, 0)
     bush.material_override = _mat(Color("#547b43"))
     add_child(bush)
-    var berry := MeshInstance3D.new()
-    var berry_mesh := SphereMesh.new()
-    berry_mesh.radius = 0.11
-    berry_mesh.height = 0.18
-    berry.mesh = berry_mesh
-    berry.position = pos + Vector3(0.25, 0.48, 0.1)
-    berry.material_override = _mat(Color("#b95b54"))
-    add_child(berry)
-    _add_resource_area(pos, kind, 1)
+    for i in range(3):
+        var berry := MeshInstance3D.new()
+        var bm := SphereMesh.new()
+        bm.radius = 0.12
+        berry.mesh = bm
+        berry.position = pos + Vector3(randf_range(-0.3, 0.3), randf_range(0.35, 0.65), randf_range(-0.3, 0.3))
+        berry.material_override = _mat(Color("#b95b54"))
+        add_child(berry)
+    _add_resource(pos, "food", 1)
 
-func _add_resource_area(pos: Vector3, kind: String, amount: int) -> void:
+func _add_resource(pos: Vector3, kind: String, amount: int) -> void:
     resource_nodes.append({"position": pos, "kind": kind, "amount": amount, "available": true})
+
+func _make_ruin(pos: Vector3, index: int) -> void:
+    var ruin := Node3D.new()
+    ruin.position = pos
+    add_child(ruin)
+    _box(ruin, Vector3(0, 0.6, 0), Vector3(4.5, 1.2, 3.8), Color("#665e50"))
+    _box(ruin, Vector3(-1.6, 1.3, -1.2), Vector3(0.3, 2.6, 0.3), Color("#51483e"))
+    _box(ruin, Vector3(1.6, 1.0, 1.2), Vector3(0.3, 2.0, 0.3), Color("#51483e"))
+    var marker := Label3D.new()
+    marker.text = "OUTPOST %02d  •  SUPPLIES" % (index + 1)
+    marker.position.y = 3.2
+    marker.font_size = 34
+    marker.modulate = Color("#ffe1a3")
+    ruin.add_child(marker)
+    poi_nodes.append({"position": pos, "looted": false, "name": "Outpost %02d" % (index + 1)})
 
 func _make_player() -> void:
     player = CharacterBody3D.new()
     player.name = "Player"
     player.position = Vector3(0, 1.0, 0)
     add_child(player)
-    var body := CollisionShape3D.new()
+    var collision := CollisionShape3D.new()
     var capsule := CapsuleShape3D.new()
     capsule.radius = 0.42
     capsule.height = 1.8
-    body.shape = capsule
-    player.add_child(body)
-    var visual := MeshInstance3D.new()
-    var mesh := CapsuleMesh.new()
-    mesh.radius = 0.42
-    mesh.height = 1.8
-    visual.mesh = mesh
-    visual.material_override = _mat(Color("#d2c7a2"))
-    player.add_child(visual)
+    collision.shape = capsule
+    player.add_child(collision)
+    var model := MeshInstance3D.new()
+    var body_mesh := CapsuleMesh.new()
+    body_mesh.radius = 0.42
+    body_mesh.height = 1.8
+    model.mesh = body_mesh
+    model.material_override = _mat(Color("#d2c7a2"))
+    player.add_child(model)
     var head := MeshInstance3D.new()
     var head_mesh := SphereMesh.new()
     head_mesh.radius = 0.23
-    head_mesh.height = 0.46
     head.mesh = head_mesh
     head.position = Vector3(0, 0.78, -0.03)
     head.material_override = _mat(Color("#b98e70"))
     player.add_child(head)
-
     camera = Camera3D.new()
-    camera.position = Vector3(0, 7.5, 10.5)
-    camera.rotation_degrees = Vector3(-32, 0, 0)
+    camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    camera.size = 30.0
+    camera.position = Vector3(0, 21, 21)
+    camera.rotation_degrees = Vector3(-45, 0, 0)
     camera.current = true
     player.add_child(camera)
 
 func _make_survivors() -> void:
     var names := ["Mira", "Jonas", "Rafi", "Nara", "Dimas"]
-    for i in NPC_COUNT:
+    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
+    for i in range(names.size()):
         var npc := CharacterBody3D.new()
         npc.name = names[i]
         npc.position = Vector3(randf_range(-7, 7), 0.95, randf_range(-7, 7))
         add_child(npc)
         var collision := CollisionShape3D.new()
         var shape := CapsuleShape3D.new()
-        shape.radius = 0.38
-        shape.height = 1.65
+        shape.radius = 0.36
+        shape.height = 1.6
         collision.shape = shape
         npc.add_child(collision)
         var model := MeshInstance3D.new()
-        var capsule_mesh := CapsuleMesh.new()
-        capsule_mesh.radius = 0.38
-        capsule_mesh.height = 1.65
-        model.mesh = capsule_mesh
+        var cm := CapsuleMesh.new()
+        cm.radius = 0.36
+        cm.height = 1.6
+        model.mesh = cm
         model.material_override = _mat([Color("#8b9d78"), Color("#9b806b"), Color("#7c8eaa"), Color("#b08c68"), Color("#8d879d")][i])
         npc.add_child(model)
         var label := Label3D.new()
-        label.text = names[i] + " • Survivor"
+        label.text = names[i] + " • " + roles[i]
         label.position.y = 1.35
-        label.font_size = 36
+        label.font_size = 30
         label.modulate = Color("#f4efdc")
         npc.add_child(label)
-        npc.set_meta("wander_target", npc.position)
-        npc.set_meta("wander_timer", randf_range(1.0, 4.0))
+        npc.set_meta("role", roles[i])
+        npc.set_meta("hunger", randf_range(65, 100))
+        npc.set_meta("energy", randf_range(65, 100))
+        npc.set_meta("health", 100.0)
+        npc.set_meta("target", npc.position)
+        npc.set_meta("think", randf_range(1, 3))
+        npc.set_meta("state", "Working")
         npc_nodes.append(npc)
+
+func _make_points_of_interest() -> void:
+    pass
 
 func _make_hud() -> void:
     var layer := CanvasLayer.new()
     add_child(layer)
     var panel := ColorRect.new()
-    panel.position = Vector2(14, 12)
-    panel.size = Vector2(610, 88)
-    panel.color = Color(0.035, 0.055, 0.045, 0.76)
+    panel.position = Vector2(12, 10)
+    panel.size = Vector2(700, 112)
+    panel.color = Color(0.025, 0.04, 0.035, 0.82)
     layer.add_child(panel)
     hud = Label.new()
-    hud.position = Vector2(28, 20)
-    hud.add_theme_font_size_override("font_size", 19)
+    hud.position = Vector2(14, 10)
+    hud.add_theme_font_size_override("font_size", 18)
     hud.add_theme_color_override("font_color", Color("#f1f0df"))
     panel.add_child(hud)
     status_label = Label.new()
-    status_label.position = Vector2(28, 53)
-    status_label.add_theme_font_size_override("font_size", 15)
+    status_label.position = Vector2(14, 45)
+    status_label.add_theme_font_size_override("font_size", 16)
     status_label.add_theme_color_override("font_color", Color("#c5d0b9"))
     panel.add_child(status_label)
-
-    _add_button(layer, "GATHER", Vector2(-190, -150), Vector2(166, 58), _gather)
-    _add_button(layer, "CRAFT", Vector2(-190, -84), Vector2(166, 58), _craft)
-    _add_button(layer, "BUILD", Vector2(-190, -18), Vector2(166, 58), _toggle_build)
-    _add_button(layer, "PLACE", Vector2(-190, 48), Vector2(166, 58), _place_build)
-    _add_button(layer, "TALK", Vector2(-190, 114), Vector2(166, 58), _talk)
     message_label = Label.new()
-    message_label.position = Vector2(18, 112)
+    message_label.position = Vector2(18, 132)
     message_label.add_theme_font_size_override("font_size", 16)
     message_label.add_theme_color_override("font_color", Color("#fff0cf"))
     layer.add_child(message_label)
+    _add_button(layer, "GATHER", Vector2(-174, -290), Vector2(158, 48), _gather)
+    _add_button(layer, "EAT", Vector2(-174, -236), Vector2(158, 48), _eat)
+    _add_button(layer, "BUILD", Vector2(-174, -182), Vector2(158, 48), _toggle_build)
+    _add_button(layer, "NEXT", Vector2(-174, -128), Vector2(158, 48), _next_build)
+    _add_button(layer, "ROTATE", Vector2(-174, -74), Vector2(158, 48), _rotate_build)
+    _add_button(layer, "PLACE", Vector2(-174, -20), Vector2(158, 48), _place_build)
+    _add_button(layer, "ATTACK", Vector2(-174, 34), Vector2(158, 48), _attack)
+    _add_button(layer, "SCAVENGE", Vector2(-174, 88), Vector2(158, 48), _scavenge)
+    _add_button(layer, "JOB", Vector2(-174, 142), Vector2(158, 48), _cycle_job)
 
-var message_label: Label
-
-func _add_button(layer: CanvasLayer, text_value: String, from_bottom: Vector2, button_size: Vector2, action: Callable) -> void:
-    var button := Button.new()
-    button.text = text_value
-    button.size = button_size
-    button.anchor_left = 1.0
-    button.anchor_right = 1.0
-    button.anchor_top = 1.0
-    button.anchor_bottom = 1.0
-    button.position = from_bottom
-    button.add_theme_font_size_override("font_size", 17)
-    button.pressed.connect(action)
-    layer.add_child(button)
-
-func _process(delta: float) -> void:
-    _move_player(delta)
-    _update_npcs(delta)
-    day_clock = fposmod(day_clock + delta, day_duration)
-    gather_cooldown = maxf(0.0, gather_cooldown - delta)
-    message_left = maxf(0.0, message_left - delta)
-    if message_label:
-        message_label.text = message if message_left > 0.0 else ("BUILD MODE: " + build_kind if build_mode else "Drag on the left side to move • Find survivors nearby")
-    _refresh_hud()
-    _update_lighting()
+func _add_button(layer: CanvasLayer, caption: String, offset: Vector2, button_size: Vector2, action: Callable) -> void:
+    var b := Button.new()
+    b.text = caption
+    b.size = button_size
+    b.anchor_left = 1.0
+    b.anchor_right = 1.0
+    b.anchor_top = 1.0
+    b.anchor_bottom = 1.0
+    b.position = offset
+    b.add_theme_font_size_override("font_size", 15)
+    b.pressed.connect(action)
+    layer.add_child(b)
 
 func _move_player(delta: float) -> void:
-    var keyboard := Vector2(
-        Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
-        Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
-    )
-    var direction := joystick + keyboard
-    direction = direction.limit_length(1.0)
-    var world_direction := Vector3(direction.x, 0, direction.y)
-    player.velocity.x = world_direction.x * MOVE_SPEED
-    player.velocity.z = world_direction.z * MOVE_SPEED
-    player.velocity.y -= 18.0 * delta
+    var keyboard := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward"))
+    var direction := (joystick + keyboard).limit_length(1.0)
+    player.velocity.x = direction.x * MOVE_SPEED
+    player.velocity.z = direction.y * MOVE_SPEED
+    player.velocity.y -= 22.0 * delta
     player.move_and_slide()
     player.position.x = clampf(player.position.x, -WORLD_RADIUS + 3, WORLD_RADIUS - 3)
     player.position.z = clampf(player.position.z, -WORLD_RADIUS + 3, WORLD_RADIUS - 3)
     player.position.y = maxf(player.position.y, 0.95)
 
-func _update_npcs(delta: float) -> void:
+func _update_survivors(delta: float) -> void:
     for npc in npc_nodes:
-        var timer := float(npc.get_meta("wander_timer")) - delta
-        var target: Vector3 = npc.get_meta("wander_target")
-        if timer <= 0.0 or npc.position.distance_to(target) < 1.0:
-            target = Vector3(randf_range(-WORLD_RADIUS + 10, WORLD_RADIUS - 10), 0.95, randf_range(-WORLD_RADIUS + 10, WORLD_RADIUS - 10))
-            npc.set_meta("wander_target", target)
-            timer = randf_range(2.0, 6.0)
-        npc.set_meta("wander_timer", timer)
-        var delta_pos := target - npc.position
-        if delta_pos.length() > 0.6:
-            npc.velocity.x = delta_pos.normalized().x * 1.15
-            npc.velocity.z = delta_pos.normalized().z * 1.15
+        var hunger := maxf(0.0, float(npc.get_meta("hunger")) - delta * 0.22)
+        var energy := maxf(0.0, float(npc.get_meta("energy")) - delta * 0.12)
+        npc.set_meta("hunger", hunger)
+        npc.set_meta("energy", energy)
+        var think := float(npc.get_meta("think")) - delta
+        var target: Vector3 = npc.get_meta("target")
+        if think <= 0.0 or npc.position.distance_to(target) < 1.2:
+            if energy < 18.0:
+                npc.set_meta("state", "Resting")
+                target = Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
+                npc.set_meta("energy", minf(100.0, energy + 13.0))
+            elif hunger < 22.0 and food > 0:
+                food -= 1
+                npc.set_meta("hunger", 100.0)
+                npc.set_meta("state", "Eating")
+                target = npc.position
+            else:
+                var role := String(npc.get_meta("role"))
+                npc.set_meta("state", role)
+                target = _survivor_work_target(role)
+            npc.set_meta("target", target)
+            npc.set_meta("think", randf_range(3.0, 7.0))
+        var move := target - npc.position
+        if move.length() > 0.8:
+            npc.velocity.x = move.normalized().x * 1.05
+            npc.velocity.z = move.normalized().z * 1.05
             npc.move_and_slide()
+        if float(npc.get_meta("hunger")) < 10.0:
+            npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
+
+func _survivor_work_target(role: String) -> Vector3:
+    match role:
+        "Gatherer":
+            return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
+        "Builder":
+            if built_nodes.size() > 0:
+                return built_nodes[0].global_position
+            return Vector3(randf_range(-8, 8), 0.95, randf_range(-8, 8))
+        "Forager":
+            return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
+        "Guard":
+            return Vector3(randf_range(-12, 12), 0.95, randf_range(-12, 12))
+        _:
+            return Vector3(randf_range(-6, 6), 0.95, randf_range(-6, 6))
+
+func _update_zombies(delta: float) -> void:
+    var night := _is_night()
+    if night:
+        zombie_spawn_timer -= delta
+        if zombie_spawn_timer <= 0.0 and zombie_nodes.size() < MAX_ZOMBIES:
+            _spawn_zombie()
+            zombie_spawn_timer = randf_range(10.0, 17.0)
+    else:
+        zombie_spawn_timer = 8.0
+    for zombie in zombie_nodes.duplicate():
+        if not is_instance_valid(zombie):
+            zombie_nodes.erase(zombie)
+            continue
+        var target_pos := player.global_position
+        var nearest_npc: CharacterBody3D = null
+        var nearest_d := 99999.0
+        for npc in npc_nodes:
+            var d := zombie.global_position.distance_to(npc.global_position)
+            if d < nearest_d:
+                nearest_d = d
+                nearest_npc = npc
+        if nearest_npc and nearest_d < zombie.global_position.distance_to(player.global_position):
+            target_pos = nearest_npc.global_position
+        var delta_pos := target_pos - zombie.global_position
+        if delta_pos.length() > 1.15:
+            zombie.velocity.x = delta_pos.normalized().x * 1.65
+            zombie.velocity.z = delta_pos.normalized().z * 1.65
+            zombie.move_and_slide()
+        elif zombie.global_position.distance_to(player.global_position) < 1.8:
+            player_health = maxf(0.0, player_health - delta * 7.0)
+        elif nearest_npc and nearest_d < 1.8:
+            nearest_npc.set_meta("health", maxf(0.0, float(nearest_npc.get_meta("health")) - delta * 5.0))
+        if zombie.global_position.distance_to(player.global_position) > 175.0:
+            zombie.queue_free()
+            zombie_nodes.erase(zombie)
+
+func _spawn_zombie() -> void:
+    var angle := randf() * TAU
+    var spawn_pos := player.global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(28, 42)
+    spawn_pos.x = clampf(spawn_pos.x, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
+    spawn_pos.z = clampf(spawn_pos.z, -WORLD_RADIUS + 4, WORLD_RADIUS - 4)
+    var zombie := CharacterBody3D.new()
+    zombie.name = "Wanderer"
+    zombie.position = Vector3(spawn_pos.x, 0.95, spawn_pos.z)
+    add_child(zombie)
+    var collision := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.radius = 0.43
+    shape.height = 1.8
+    collision.shape = shape
+    zombie.add_child(collision)
+    var model := MeshInstance3D.new()
+    var mesh := CapsuleMesh.new()
+    mesh.radius = 0.43
+    mesh.height = 1.8
+    model.mesh = mesh
+    model.material_override = _mat(Color("#71806a"))
+    zombie.add_child(model)
+    zombie_nodes.append(zombie)
+    _say("Something is moving in the dark...")
+
+func _update_survival(delta: float) -> void:
+    player_hunger = maxf(0.0, player_hunger - delta * 0.16)
+    if player_hunger <= 0.0:
+        player_health = maxf(0.0, player_health - delta * 2.0)
+    if player_health <= 0.0:
+        player_health = 65.0
+        player_hunger = 45.0
+        player.position = Vector3.ZERO
+        _say("You were rescued and returned to camp. Restock your supplies.")
+
+func _update_day_night(delta: float) -> void:
+    day_clock += delta
+    if day_clock >= DAY_LENGTH:
+        day_clock = 0.0
+        day_number += 1
+    var phase := day_clock / DAY_LENGTH
+    var daylight := 0.22 + 0.78 * maxf(0.0, sin(phase * TAU - PI / 2.0) * 0.5 + 0.5)
+    sun.light_energy = daylight * 1.35
+    sun.rotation_degrees.x = -18.0 - daylight * 42.0
+    var now_night := _is_night()
+    if now_night and not night_was_active:
+        _say("NIGHTFALL — stay near your defenses.")
+    elif not now_night and night_was_active:
+        _say("Dawn has arrived. Search the valley for supplies.")
+    night_was_active = now_night
+
+func _is_night() -> bool:
+    var phase := day_clock / DAY_LENGTH
+    return phase > 0.58 or phase < 0.12
+
+func _toggle_build() -> void:
+    build_mode = not build_mode
+    if build_mode:
+        _say("Placement mode: NEXT selects a structure, ROTATE turns it, PLACE builds.")
+        _create_preview()
+    elif is_instance_valid(build_preview):
+        build_preview.queue_free()
+        build_preview = null
+
+func _next_build() -> void:
+    build_index = (build_index + 1) % BUILD_TYPES.size()
+    _say("Selected: " + BUILD_TYPES[build_index])
+
+func _rotate_build() -> void:
+    build_rotation = fposmod(build_rotation + PI / 4.0, TAU)
+    _say("Building rotation: %d°" % int(rad_to_deg(build_rotation)))
+
+func _create_preview() -> void:
+    if is_instance_valid(build_preview):
+        build_preview.queue_free()
+    build_preview = Node3D.new()
+    build_preview.name = "BuildPreview"
+    add_child(build_preview)
+    _build_structure_mesh(build_preview, BUILD_TYPES[build_index], true)
+
+func _update_build_preview() -> void:
+    if build_mode and is_instance_valid(build_preview):
+        build_preview.global_position = _build_position()
+        build_preview.rotation.y = build_rotation
+
+func _build_position() -> Vector3:
+    return player.global_position + Vector3(0, 0, -5.0).rotated(Vector3.UP, build_rotation)
+
+func _place_build() -> void:
+    if not build_mode:
+        _say("Tap BUILD to enter construction mode.")
+        return
+    var kind := BUILD_TYPES[build_index]
+    var cost := _build_cost(kind)
+    if wood < cost.x or stone < cost.y or planks < cost.z:
+        _say("Not enough supplies. Need %d wood, %d stone, %d planks." % [cost.x, cost.y, cost.z])
+        return
+    wood -= cost.x
+    stone -= cost.y
+    planks -= cost.z
+    var root := Node3D.new()
+    root.position = _build_position()
+    root.rotation.y = build_rotation
+    add_child(root)
+    _build_structure_mesh(root, kind, false)
+    built_nodes.append(root)
+    _say(kind + " constructed. Your settlement is growing.")
+    if is_instance_valid(build_preview):
+        build_preview.queue_free()
+        build_preview = null
+    _create_preview()
+
+func _build_cost(kind: String) -> Vector3i:
+    match kind:
+        "House": return Vector3i(8, 2, 0)
+        "Fence": return Vector3i(3, 1, 0)
+        "Storage": return Vector3i(5, 2, 0)
+        "Workshop": return Vector3i(6, 3, 2)
+        "Farm": return Vector3i(4, 1, 0)
+        "Watchtower": return Vector3i(5, 5, 1)
+    return Vector3i(0, 0, 0)
+
+func _build_structure_mesh(root: Node3D, kind: String, ghost: bool) -> void:
+    var wood_color := Color("#876344")
+    var roof_color := Color("#4f4436")
+    if ghost:
+        wood_color.a = 0.48
+        roof_color.a = 0.48
+    match kind:
+        "House":
+            _box(root, Vector3(0, 1.0, 0), Vector3(3.8, 2.0, 3.2), wood_color)
+            _box(root, Vector3(0, 2.2, 0), Vector3(4.2, 0.35, 3.6), roof_color)
+            _box(root, Vector3(0, 0.8, -1.64), Vector3(0.9, 1.5, 0.08), Color("#352c25", 0.6 if ghost else 1.0))
+        "Fence":
+            _box(root, Vector3(0, 0.8, 0), Vector3(3.6, 1.6, 0.28), wood_color)
+            for x in [-1.5, 0.0, 1.5]:
+                _box(root, Vector3(x, 0.8, 0), Vector3(0.18, 1.9, 0.42), roof_color)
+        "Storage":
+            _box(root, Vector3(0, 0.9, 0), Vector3(2.8, 1.8, 2.8), Color("#8c704d", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 1.9, 0), Vector3(3.0, 0.25, 3.0), roof_color)
+        "Workshop":
+            _box(root, Vector3(0, 1.0, 0), Vector3(3.8, 2.0, 3.2), Color("#777064", 0.55 if ghost else 1.0))
+            _box(root, Vector3(0, 2.2, 0), Vector3(4.0, 0.3, 3.4), roof_color)
+            _box(root, Vector3(0, 0.45, -1.7), Vector3(1.8, 0.9, 0.25), Color("#4b4034", 0.6 if ghost else 1.0))
+        "Farm":
+            _box(root, Vector3(0, 0.12, 0), Vector3(4.0, 0.24, 3.0), Color("#6e5737", 0.6 if ghost else 1.0))
+            for x in [-1.2, 0.0, 1.2]:
+                for z in [-0.8, 0.0, 0.8]:
+                    _box(root, Vector3(x, 0.4, z), Vector3(0.25, 0.55, 0.25), Color("#668348", 0.6 if ghost else 1.0))
+        "Watchtower":
+            _box(root, Vector3(0, 1.8, 0), Vector3(0.35, 3.6, 0.35), wood_color)
+            _box(root, Vector3(0, 3.3, 0), Vector3(2.2, 0.25, 2.2), roof_color)
+            _box(root, Vector3(0, 4.0, 0), Vector3(2.5, 0.25, 2.5), wood_color)
 
 func _gather() -> void:
     if gather_cooldown > 0.0:
         return
-    var nearest_index := -1
-    var nearest_distance := 4.2
-    for i in resource_nodes.size():
+    var best_index := -1
+    var best_distance := 5.0
+    for i in range(resource_nodes.size()):
         if not resource_nodes[i].available:
             continue
-        var d: float = player.position.distance_to(resource_nodes[i].position)
-        if d < nearest_distance:
-            nearest_distance = d
-            nearest_index = i
-    if nearest_index < 0:
-        _say("No resources nearby. Walk closer to a tree, rock or berry bush.")
+        var d: float = player.global_position.distance_to(resource_nodes[i].position)
+        if d < best_distance:
+            best_distance = d
+            best_index = i
+    if best_index < 0:
+        _say("No nearby resources. Explore further from camp.")
         return
-    var resource: Dictionary = resource_nodes[nearest_index]
-    match resource.kind:
+    var item: Dictionary = resource_nodes[best_index]
+    match item.kind:
         "wood":
-            wood += 2
-            _say("Gathered 2 wood.")
+            wood += 3
+            _say("Collected 3 wood.")
         "stone":
             stone += 2
             _say("Collected 2 stone.")
-        "berry":
-            berries += 2
-            _say("Collected 2 forest berries.")
-    resource_nodes[nearest_index].available = false
-    gather_cooldown = 0.45
+        "food":
+            food += 3
+            _say("Collected 3 food.")
+    resource_nodes[best_index].available = false
+    gather_cooldown = 0.5
 
-func _craft() -> void:
-    if wood >= 3:
-        wood -= 3
-        planks += 2
-        _say("Crafted 2 planks from 3 wood.")
-    elif berries >= 2:
-        berries -= 2
-        _say("You prepared a small food ration.")
-    else:
-        _say("Crafting needs 3 wood for planks, or 2 berries for a ration.")
-
-func _toggle_build() -> void:
-    build_mode = not build_mode
-    _say("Build mode on. Tap PLACE to build a " + build_kind + "." if build_mode else "Build mode off.")
-
-func _place_build() -> void:
-    if not build_mode:
-        _say("Tap BUILD first to enter free placement mode.")
+func _eat() -> void:
+    if food <= 0:
+        _say("No food left. Search berry bushes or outposts.")
         return
-    var cost_wood := 5 if build_kind == "Shelter" else 2
-    var cost_stone := 0 if build_kind == "Shelter" else 2
-    if wood < cost_wood or stone < cost_stone:
-        _say("Need %d wood and %d stone." % [cost_wood, cost_stone])
+    food -= 1
+    player_hunger = minf(100.0, player_hunger + 35.0)
+    player_health = minf(100.0, player_health + 5.0)
+    _say("You ate a ration. Hunger restored.")
+
+func _attack() -> void:
+    if attack_cooldown > 0.0:
         return
-    wood -= cost_wood
-    stone -= cost_stone
-    var root := Node3D.new()
-    root.position = player.position + Vector3(0, 0, -3.2)
-    add_child(root)
-    if build_kind == "Shelter":
-        _build_shelter_mesh(root)
+    var target: CharacterBody3D = null
+    var nearest := 3.8
+    for zombie in zombie_nodes:
+        var d := player.global_position.distance_to(zombie.global_position)
+        if d < nearest:
+            nearest = d
+            target = zombie
+    if target:
+        zombie_nodes.erase(target)
+        target.queue_free()
+        _say("You drove back the nearby infected.")
     else:
-        _build_wall_mesh(root)
-    built_nodes.append(root)
-    _say(build_kind + " placed. Build again to add more structures.")
-    build_kind = "Wall" if build_kind == "Shelter" else "Shelter"
+        _say("No threat close enough.")
+    attack_cooldown = 0.8
 
-func _build_shelter_mesh(root: Node3D) -> void:
-    _box(root, Vector3(0, 1.0, 0), Vector3(3.0, 2.0, 2.6), Color("#876344"))
-    _box(root, Vector3(0, 2.2, 0), Vector3(3.5, 0.35, 3.0), Color("#4f4436"))
-    _box(root, Vector3(0, 0.8, -1.34), Vector3(0.9, 1.5, 0.08), Color("#352c25"))
+func _scavenge() -> void:
+    var best := -1
+    var nearest := 7.0
+    for i in range(poi_nodes.size()):
+        if poi_nodes[i].looted:
+            continue
+        var d: float = player.global_position.distance_to(poi_nodes[i].position)
+        if d < nearest:
+            nearest = d
+            best = i
+    if best < 0:
+        _say("No supply outpost nearby. Look for golden markers in the distance.")
+        return
+    poi_nodes[best].looted = true
+    wood += randi_range(3, 7)
+    stone += randi_range(2, 5)
+    food += randi_range(3, 6)
+    planks += randi_range(0, 2)
+    _say("Scavenged " + String(poi_nodes[best].name) + ". Supplies recovered!")
 
-func _build_wall_mesh(root: Node3D) -> void:
-    _box(root, Vector3(0, 0.8, 0), Vector3(3.2, 1.6, 0.28), Color("#98734f"))
+func _cycle_job() -> void:
+    if npc_nodes.is_empty():
+        return
+    var npc := npc_nodes[0]
+    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
+    var current := roles.find(String(npc.get_meta("role")))
+    var next_role := roles[(current + 1) % roles.size()]
+    npc.set_meta("role", next_role)
+    var label := npc.get_child(2) as Label3D
+    if label:
+        label.text = npc.name + " • " + next_role
+    _say(npc.name + " assigned to " + next_role + ".")
+
+func _talk() -> void:
+    var closest: CharacterBody3D = null
+    var best := 6.0
+    for npc in npc_nodes:
+        var d := npc.global_position.distance_to(player.global_position)
+        if d < best:
+            best = d
+            closest = npc
+    if closest:
+        _say(closest.name + ": Role " + String(closest.get_meta("role")) + ", needs food and rest.")
+    else:
+        _say("No survivor nearby. Return to the settlement.")
+
+func _update_hud() -> void:
+    pass
+
+func _refresh_hud() -> void:
+    if hud:
+        hud.text = "VEIL  •  WOOD %d  STONE %d  FOOD %d  PLANKS %d" % [wood, stone, food, planks]
+        status_label.text = "DAY %d  •  %s  •  HP %d%%  HUNGER %d%%  •  SURVIVORS %d  ZOMBIES %d" % [day_number, "NIGHT" if _is_night() else "DAYLIGHT", int(player_health), int(player_hunger), npc_nodes.size(), zombie_nodes.size()]
+
+func _say(text_value: String) -> void:
+    message = text_value
+    message_left = 4.0
 
 func _box(parent: Node3D, pos: Vector3, dimensions: Vector3, color: Color) -> void:
     var part := MeshInstance3D.new()
@@ -376,46 +674,18 @@ func _box(parent: Node3D, pos: Vector3, dimensions: Vector3, color: Color) -> vo
     part.material_override = _mat(color)
     parent.add_child(part)
 
-func _talk() -> void:
-    var closest: CharacterBody3D = null
-    var best := 5.0
-    for npc in npc_nodes:
-        var d := npc.position.distance_to(player.position)
-        if d < best:
-            best = d
-            closest = npc
-    if closest:
-        _say(closest.name + ": We should gather supplies and make this place safe.")
-    else:
-        _say("No survivor close enough to talk. Find one in the forest.")
-
-func _update_lighting() -> void:
-    var t := day_clock / day_duration
-    var daylight := 0.35 + 0.65 * maxf(0.0, sin(t * TAU - PI / 2.0) * 0.5 + 0.5)
-    var light := get_child(1) as DirectionalLight3D
-    if light:
-        light.light_energy = daylight * 1.25
-        light.rotation_degrees.x = -20.0 - daylight * 38.0
-
-func _refresh_hud() -> void:
-    if hud:
-        hud.text = "VEIL  •  WOOD %d   STONE %d   BERRIES %d   PLANKS %d" % [wood, stone, berries, planks]
-        status_label.text = "SURVIVORS %d   •   WORLD %dm × %dm   •   %s" % [npc_nodes.size(), int(WORLD_RADIUS * 2), int(WORLD_RADIUS * 2), "DAY" if day_clock < day_duration * 0.55 else "NIGHT"]
-
-func _say(text_value: String) -> void:
-    message = text_value
-    message_left = 3.5
-
 func _mat(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
     material.albedo_color = color
     material.roughness = 0.94
+    if color.a < 1.0:
+        material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     return material
 
 func _input(event: InputEvent) -> void:
     var viewport_size := get_viewport().get_visible_rect().size
     if event is InputEventScreenTouch:
-        if event.pressed and event.position.x < viewport_size.x * 0.48 and event.position.y > viewport_size.y * 0.35:
+        if event.pressed and event.position.x < viewport_size.x * 0.48 and event.position.y > viewport_size.y * 0.32:
             active_touch = event.index
             touch_origin = event.position
             joystick = Vector2.ZERO
