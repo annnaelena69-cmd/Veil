@@ -1080,8 +1080,8 @@ func _update_survivors(delta: float) -> void:
                 target = _survivor_work_target(role)
             npc.set_meta("target", target)
             npc.set_meta("think", randf_range(3.0, 7.0))
-        var move := target - npc.position
-        var is_moving := move.length() > 0.8
+        var move: Vector3 = target - npc.position
+        var is_moving: bool = move.length() > 0.8
         if is_moving:
             npc.velocity.x = move.normalized().x * 1.05
             npc.velocity.z = move.normalized().z * 1.05
