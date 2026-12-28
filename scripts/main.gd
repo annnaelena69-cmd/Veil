@@ -59,6 +59,8 @@ var menu_layer: CanvasLayer
 var settings_panel: Control
 var ground_material: StandardMaterial3D
 var world_environment: Environment
+var detail_roughness_texture: NoiseTexture2D
+var detail_normal_texture: NoiseTexture2D
 var season_index := 0
 var season_name := "Spring"
 var fps_limit := 60
@@ -640,16 +642,37 @@ func _make_environment() -> void:
     env.sky.sky_material = sky_material
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
     env.ambient_light_color = Color("#b6c4ad")
-    env.ambient_light_energy = 0.82
+    env.ambient_light_energy = 0.92
+    env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+    env.ambient_light_sky_contribution = 0.72
+    env.background_energy_multiplier = 0.9
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     env.tonemap_exposure = 1.05
     env.fog_enabled = true
     env.fog_light_color = Color("#a9b8a1")
-    env.fog_density = 0.0018
+    env.fog_density = 0.00135
     env.fog_sky_affect = 0.65
     env.adjustment_enabled = true
     env.adjustment_saturation = 1.08
-    env.adjustment_contrast = 1.06
+    env.adjustment_contrast = 1.09
+    env.adjustment_brightness = 1.015
+    var detail_noise := FastNoiseLite.new()
+    detail_noise.seed = 77123
+    detail_noise.frequency = 0.19
+    detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+    detail_noise.fractal_octaves = 3
+    detail_roughness_texture = NoiseTexture2D.new()
+    detail_roughness_texture.width = 256
+    detail_roughness_texture.height = 256
+    detail_roughness_texture.seamless = true
+    detail_roughness_texture.noise = detail_noise
+    detail_normal_texture = NoiseTexture2D.new()
+    detail_normal_texture.width = 256
+    detail_normal_texture.height = 256
+    detail_normal_texture.seamless = true
+    detail_normal_texture.noise = detail_noise
+    detail_normal_texture.as_normal_map = true
+    detail_normal_texture.bump_strength = 0.22
     world_environment = env
     world_env.environment = env
     add_child(world_env)
@@ -658,7 +681,10 @@ func _make_environment() -> void:
     sun.light_color = Color("#fff0d5")
     sun.light_energy = 1.3
     sun.shadow_enabled = true
-    sun.directional_shadow_max_distance = 90.0
+    sun.directional_shadow_max_distance = 125.0
+    sun.shadow_bias = 0.035
+    sun.shadow_normal_bias = 1.4
+    sun.light_angular_distance = 0.35
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
     add_child(sun)
 
@@ -1178,7 +1204,9 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     shape.height = 1.65
     collision.shape = shape
     npc.add_child(collision)
-    _make_humanoid_visual(npc, tint, false, 0)
+    _make_humanoid_visual(npc, tint, false, npc_nodes.size() % 4)
+    npc.set_meta("visual_tint", tint)
+    npc.scale = Vector3.ONE * randf_range(0.94, 1.06)
     _attach_glb_character(npc, "res://assets/characters/UAL2_Standard.glb")
     var label := Label3D.new()
     label.text = survivor_name + " • " + role
@@ -1964,8 +1992,8 @@ func _spawn_zombie(spawn_override: Vector3 = Vector3.ZERO) -> void:
     collision.shape = shape
     zombie.add_child(collision)
     _make_zombie_visual(zombie, type_index)
-    var zombie_model_paths := ["res://assets/characters/UAL2_Standard.glb", "res://assets/characters/UAL2_Standard.glb", "res://assets/characters/UAL2_Standard.glb", "res://assets/characters/UAL2_Standard.glb"]
-    _attach_glb_character(zombie, zombie_model_paths[type_index])
+    # Keep infected variants on their distinct procedural silhouettes. The shared
+    # survivor GLB is intentionally not attached to zombies.
     if type_index == 1:
         zombie.scale = Vector3(0.88, 0.94, 0.88)
     elif type_index == 2:
@@ -3136,6 +3164,13 @@ func _mat(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
     material.albedo_color = color
     material.roughness = 0.94
+    if detail_roughness_texture != null:
+        material.roughness_texture = detail_roughness_texture
+        material.roughness = 0.88
+    if detail_normal_texture != null and color.a >= 1.0:
+        material.normal_enabled = true
+        material.normal_texture = detail_normal_texture
+        material.normal_scale = 0.18
     if color.a < 1.0:
         material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     return material
