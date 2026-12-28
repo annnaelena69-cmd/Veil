@@ -9,9 +9,9 @@ var active_clip: String = ""
 
 # Exact clip names present in UAL2_Standard.glb (43 clips).
 const CLIP_ALIASES := {
-    "idle": ["Zombie_Idle_Loop", "Idle_No_Loop", "A_TPose"],
-    "walk": ["Zombie_Walk_Fwd_Loop", "Walk_Carry_Loop"],
-    "run": ["Zombie_Walk_Fwd_Loop", "Walk_Carry_Loop"],
+    "idle": ["Idle_No_Loop", "Zombie_Idle_Loop", "Idle_Loop"],
+    "walk": ["Walk_Fwd_Loop", "Walk_Carry_Loop", "Zombie_Walk_Fwd_Loop"],
+    "run": ["Run_Fwd_Loop", "Run_Loop", "Walk_Fwd_Loop", "Zombie_Walk_Fwd_Loop"],
     "attack": ["Zombie_Scratch", "Melee_Hook", "Sword_Regular_A"],
     "combat": ["Melee_Hook", "Sword_Regular_A", "Zombie_Scratch"],
     "work": ["TreeChopping_Loop", "Farm_Harvest", "Farm_PlantSeed", "Farm_Watering"],
@@ -55,10 +55,27 @@ func _play_state(state: String) -> void:
         return
     var aliases: Array = CLIP_ALIASES.get(state, CLIP_ALIASES["idle"])
     var selected := ""
+    var available := animation_player.get_animation_list()
+    # GLB importers may prefix clips with an AnimationLibrary name. Resolve
+    # both exact names and suffix/substring matches instead of silently freezing.
     for alias in aliases:
-        if animation_player.has_animation(String(alias)):
-            selected = String(alias)
+        var wanted := String(alias).to_lower()
+        for clip in available:
+            var candidate := String(clip)
+            var normalized := candidate.to_lower()
+            if normalized == wanted or normalized.ends_with("/" + wanted) or normalized.ends_with(wanted):
+                selected = candidate
+                break
+        if not selected.is_empty():
             break
+    # Never choose a bind-pose clip as the idle fallback.
+    if selected.is_empty() and state == "idle":
+        for clip in available:
+            var candidate := String(clip)
+            var normalized := candidate.to_lower()
+            if not normalized.contains("tpose") and not normalized.contains("bind"):
+                selected = candidate
+                break
     if selected.is_empty():
         return
     if selected == active_clip:
