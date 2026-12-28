@@ -115,13 +115,25 @@ func _animate_survivor_rigs(delta: float) -> void:
         var stride := sin(phase) * (0.48 if moving else 0.035)
         var arm_swing := sin(phase + PI) * (0.36 if moving else 0.025)
         var state := String(npc.get_meta("state", "Working"))
+        var attack_phase := maxf(0.0, float(npc.get_meta("combat_anim_phase", 0.0)) - delta)
+        npc.set_meta("combat_anim_phase", attack_phase)
+        var attack_pulse := sin((1.0 - attack_phase / 0.38) * PI) if attack_phase > 0.0 else 0.0
         if state in ["Defending", "Rescue", "Evacuating"]:
             arm_swing -= 0.24
         if state == "Taking Cover":
             stride *= 0.55
-        rig.set_bone_pose_rotation(2, Quaternion(Vector3.RIGHT, sin(clock * 1.5) * 0.025))
-        rig.set_bone_pose_rotation(3, Quaternion(Vector3.RIGHT, arm_swing))
-        rig.set_bone_pose_rotation(4, Quaternion(Vector3.RIGHT, -arm_swing))
+        if state == "Defending":
+            arm_swing -= attack_pulse * 0.95
+        var facing: Vector3 = npc.get_meta("combat_facing", npc.global_position)
+        if state == "Defending" and npc.global_position.distance_to(facing) > 0.2:
+            var look_dir := facing - npc.global_position
+            npc.rotation.y = lerp_angle(npc.rotation.y, atan2(look_dir.x, look_dir.z), minf(1.0, delta * 10.0))
+        var injured_factor := 1.0 if float(npc.get_meta("health", 100.0)) > 35.0 else 0.62
+        stride *= injured_factor
+        arm_swing *= injured_factor
+        rig.set_bone_pose_rotation(2, Quaternion(Vector3.RIGHT, sin(clock * 1.5) * 0.025 + attack_pulse * 0.12))
+        rig.set_bone_pose_rotation(3, Quaternion(Vector3.RIGHT, arm_swing - attack_pulse * 0.82))
+        rig.set_bone_pose_rotation(4, Quaternion(Vector3.RIGHT, -arm_swing - attack_pulse * 0.82))
         rig.set_bone_pose_rotation(5, Quaternion(Vector3.RIGHT, stride))
         rig.set_bone_pose_rotation(6, Quaternion(Vector3.RIGHT, -stride))
         var bob := absf(sin(phase * 2.0)) * (0.035 if moving else 0.008)
@@ -1180,6 +1192,8 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     npc.set_meta("think", randf_range(1.0, 3.0))
     npc.set_meta("state", "Working")
     npc.set_meta("combat_cooldown", randf_range(0.2, 1.0))
+    npc.set_meta("combat_anim_phase", 0.0)
+    npc.set_meta("combat_facing", spawn_position)
     npc.set_meta("care_cooldown", randf_range(0.5, 2.0))
     npc.set_meta("alerted", false)
     npc.set_meta("resource_target", -1)
@@ -1572,6 +1586,8 @@ func _update_survivors(delta: float) -> void:
                 var threat_health := float(nearest_threat.get_meta("health", 30.0)) - (8.0 if role_now == "Guard" else 5.0)
                 nearest_threat.set_meta("health", threat_health)
                 npc.set_meta("combat_cooldown", 1.15)
+                npc.set_meta("combat_anim_phase", 0.38)
+                npc.set_meta("combat_facing", nearest_threat.global_position)
                 if threat_health <= 0.0:
                     zombie_nodes.erase(nearest_threat)
                     nearest_threat.queue_free()
