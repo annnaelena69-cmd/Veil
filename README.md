@@ -11,13 +11,15 @@ VEIL is an original 3D isometric survival-colony prototype made with Godot 4.4. 
 - Survivor work simulation: gatherers add wood, foragers add food, builders gradually construct camp fences, and medics restore survivor health
 - Player health and hunger, food consumption, and a day/night cycle
 - Nighttime infected that approach the player and survivors
+- Sound-based infected investigation: footsteps, gathering, attacks, and vehicles can attract nearby infected
+- Escalating night horde events that grow with the in-game day, with wave progress saved
 - Nearby attack action to fend off infected
 - Settlement construction: House, Fence, Storage, Workshop, Farm, Watchtower, Well, Clinic, Barracks, Greenhouse, Gate, Wall, Kitchen, Radio Tower, Water Tank, Armory, Lumber Mill, and Animal Pen
 - Four seasonal cycles with changing ground colors and snowfall in winter
 - Four infected variants: Walker, Runner, Brute, and Frostbitten (the frost variant appears in winter)
 - Main menu with New Game, Continue, Settings, and Quit
-- Save/load for resources, player state, settlement buildings, and survivor roster
-- Graphics quality toggle and FPS cap choices (30, 45, 60, 90, 120)
+- Save/load for resources, player state, settlement buildings, survivor roster, and horde progression
+- Graphics quality toggle and FPS cap choices (30, 45, 60, 90, 120), saved between sessions
 - Building selection, 45-degree rotation, placement preview, and resource costs
 - Farm plots periodically produce food; greenhouses keep producing in winter and animal pens add food
 - Lumber Mills periodically generate wood, Kitchens slow player hunger loss, and Watchtowers reduce nearby incoming damage
