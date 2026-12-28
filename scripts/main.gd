@@ -1280,7 +1280,7 @@ func _update_survivors(delta: float) -> void:
         var threat_distance := 99999.0
         for threat in zombie_nodes:
             if is_instance_valid(threat):
-                var threat_d := npc.global_position.distance_to(threat.global_position)
+                var threat_d: float = npc.global_position.distance_to(threat.global_position)
                 if threat_d < threat_distance:
                     threat_distance = threat_d
                     nearest_threat = threat
@@ -1291,7 +1291,7 @@ func _update_survivors(delta: float) -> void:
                 if patient != npc and is_instance_valid(patient):
                     var patient_health := float(patient.get_meta("health", 100.0))
                     if patient_health < 78.0 and patient_health > 0.0:
-                        var patient_d := npc.global_position.distance_to(patient.global_position)
+                        var patient_d: float = npc.global_position.distance_to(patient.global_position)
                         if patient_d < care_distance:
                             care_distance = patient_d
                             care_target = patient
