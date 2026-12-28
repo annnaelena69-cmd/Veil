@@ -279,6 +279,9 @@ func _save_game() -> void:
     cfg.set_value("world", "fuel", fuel)
     cfg.set_value("world", "temperature", colony_temperature)
     cfg.set_value("world", "production_timer", production_timer)
+    cfg.set_value("world", "builder_progress", builder_progress)
+    cfg.set_value("world", "farm_timer", farm_timer)
+    cfg.set_value("world", "zombie_spawn_timer", zombie_spawn_timer)
     cfg.set_value("world", "day", day_number)
     cfg.set_value("world", "clock", day_clock)
     cfg.set_value("world", "season", season_index)
@@ -311,6 +314,9 @@ func _load_game() -> void:
     fuel = int(cfg.get_value("world", "fuel", 6))
     colony_temperature = float(cfg.get_value("world", "temperature", 18.0))
     production_timer = float(cfg.get_value("world", "production_timer", 0.0))
+    builder_progress = int(cfg.get_value("world", "builder_progress", 0))
+    farm_timer = float(cfg.get_value("world", "farm_timer", 0.0))
+    zombie_spawn_timer = float(cfg.get_value("world", "zombie_spawn_timer", 10.0))
     day_number = int(cfg.get_value("world", "day", 1))
     day_clock = float(cfg.get_value("world", "clock", 75.0))
     season_index = int(cfg.get_value("world", "season", 0))
@@ -773,6 +779,7 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         arm_mesh.radius = 0.105
         arm_mesh.height = 0.68
         arm.mesh = arm_mesh
+        arm.name = "SurvivorArmL" if side < 0 else "SurvivorArmR"
         arm.position = Vector3(side * 0.34, 0.02, 0)
         arm.rotation.z = side * -0.12
         arm.material_override = _mat(outfit.darkened(0.18))
@@ -790,6 +797,7 @@ func _make_humanoid_visual(parent: Node3D, outfit: Color, infected: bool, varian
         leg_mesh.radius = 0.13
         leg_mesh.height = 0.7
         leg.mesh = leg_mesh
+        leg.name = "SurvivorLegL" if side < 0 else "SurvivorLegR"
         leg.position = Vector3(side * 0.16, -0.58, 0)
         leg.material_override = _mat(Color("#3c3933") if not infected else Color("#4a5148"))
         parent.add_child(leg)
@@ -1000,10 +1008,23 @@ func _update_survivors(delta: float) -> void:
             npc.set_meta("target", target)
             npc.set_meta("think", randf_range(3.0, 7.0))
         var move := target - npc.position
-        if move.length() > 0.8:
+        var is_moving := move.length() > 0.8
+        if is_moving:
             npc.velocity.x = move.normalized().x * 1.05
             npc.velocity.z = move.normalized().z * 1.05
             npc.move_and_slide()
+        var anim_time := float(npc.get_meta("anim_time", 0.0)) + delta * (6.0 if is_moving else 1.8)
+        npc.set_meta("anim_time", anim_time)
+        var stride := sin(anim_time) * (0.42 if is_moving else 0.035)
+        var arm_l := npc.get_node_or_null("SurvivorArmL") as Node3D
+        var arm_r := npc.get_node_or_null("SurvivorArmR") as Node3D
+        var leg_l := npc.get_node_or_null("SurvivorLegL") as Node3D
+        var leg_r := npc.get_node_or_null("SurvivorLegR") as Node3D
+        if arm_l: arm_l.rotation.x = stride * 0.65
+        if arm_r: arm_r.rotation.x = -stride * 0.65
+        if leg_l: leg_l.rotation.x = -stride
+        if leg_r: leg_r.rotation.x = stride
+        npc.position.y = 0.95 + absf(sin(anim_time * 0.5)) * (0.025 if is_moving else 0.008)
         if float(npc.get_meta("hunger")) < 10.0 or thirst < 10.0:
             npc.set_meta("health", maxf(0.0, float(npc.get_meta("health")) - delta * 1.5))
 
@@ -1114,6 +1135,12 @@ func _survivor_work_target(role: String) -> Vector3:
             return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
         "Guard":
             return Vector3(randf_range(-12, 12), 0.95, randf_range(-12, 12))
+        "WaterCarrier":
+            return Vector3(randf_range(-10, 10), 0.95, randf_range(-10, 10))
+        "Cook":
+            return Vector3(randf_range(-5, 5), 0.95, randf_range(-5, 5))
+        "Lumberjack":
+            return Vector3(randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12), 0.95, randf_range(-WORLD_RADIUS + 12, WORLD_RADIUS - 12))
         _:
             return Vector3(randf_range(-6, 6), 0.95, randf_range(-6, 6))
 
@@ -1739,17 +1766,20 @@ func _interact_building() -> void:
 
 func _cycle_job() -> void:
     if npc_nodes.is_empty():
+        _say("No survivors to assign.")
         return
-    var npc := npc_nodes[0]
-    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic"]
+    var npc := npc_nodes[selected_survivor_index % npc_nodes.size()]
+    var roles := ["Gatherer", "Builder", "Forager", "Guard", "Medic", "WaterCarrier", "Cook", "Lumberjack"]
     var current: int = roles.find(String(npc.get_meta("role")))
     var next_role: String = roles[(current + 1) % roles.size()]
     npc.set_meta("role", next_role)
+    npc.set_meta("think", 0.1)
     for child in npc.get_children():
         if child is Label3D:
             child.text = npc.name + " • " + next_role
             break
-    _say(npc.name + " assigned to " + next_role + ".")
+    _say(npc.name + " assigned to " + next_role + ". JOB selects each survivor in turn.")
+    selected_survivor_index = (selected_survivor_index + 1) % npc_nodes.size()
 
 func _talk() -> void:
     var closest: CharacterBody3D = null
