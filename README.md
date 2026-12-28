@@ -1,31 +1,35 @@
 # VEIL: Mobile Survival
 
-VEIL is an original 3D mobile survival sandbox prototype built with Godot 4. It is designed for Android **64-bit ARM64 (arm64-v8a) only**; no 32-bit ARM build is targeted.
+VEIL is an original 3D isometric survival-colony prototype made with Godot 4.4. It targets Android **ARM64 (arm64-v8a) only**.
 
-## Current features
-- Procedural 3D forest world with a large walkable area
-- Third-person character and touchscreen movement
-- Five roaming survivor NPCs with names and simple autonomous wandering
-- Talk interaction when a survivor is nearby
-- Gather wood, stone and berries
-- Craft planks from wood
-- Free-placement building mode with shelters and walls
-- Day/night lighting cycle
-- Procedurally generated primitive art; no copyrighted game assets
+## Current gameplay systems
+- Orthographic 3D isometric camera and touch movement
+- Large procedural forest valley with seven distant supply outposts
+- Five named survivors with roles, hunger, energy, health, and autonomous movement
+- Survivor work simulation: gatherers add wood, foragers add food, builders gradually construct camp fences, and medics restore survivor health
+- Player health and hunger, food consumption, and a day/night cycle
+- Nighttime infected that approach the player and survivors
+- Nearby attack action to fend off infected
+- Settlement construction: House, Fence, Storage, Workshop, Farm, and Watchtower
+- Building selection, 45-degree rotation, placement preview, and resource costs
+- Farm plots periodically produce food
+- Scavenge action at marked outposts for wood, stone, food, and planks
+- Procedural primitive art; no external copyrighted assets
 
-## Open and run
-1. Install Godot 4.3 or newer.
-2. Import `project.godot`.
-3. Open `scenes/main.tscn` and press Play.
-4. For Android export, configure Godot's Android SDK/JDK and export templates, then create an Android preset with **arm64-v8a enabled** and **arm32-v7a disabled**.
+## Controls
+- Drag on the lower-left part of the screen to move.
+- GATHER: collect nearby wood, stone, and food.
+- EAT: consume food to restore hunger and a little health.
+- BUILD: toggle construction mode.
+- NEXT: choose the next building type.
+- ROTATE: rotate the selected building.
+- PLACE: construct at the preview location.
+- ATTACK: fend off a nearby infected.
+- SCAVENGE: search a marked outpost when close.
+- JOB: cycle the first survivor's work role.
 
-## Mobile controls
-- Drag on the lower-left portion of the screen to move.
-- Tap GATHER near trees, rocks or berry bushes.
-- CRAFT converts 3 wood into 2 planks (or uses 2 berries for a ration).
-- BUILD toggles construction mode.
-- PLACE alternates between a shelter and a wall; gather the required materials first.
-- TALK speaks to the nearest survivor.
+## Build
+The GitHub Actions workflow `.github/workflows/android-arm64.yml` exports a debug APK for ARM64 only. It verifies Godot 4.4.1 export templates, Java 17, Android SDK/NDK, and uploads the APK artifact.
 
-## Status
-This is an expanded playable prototype foundation, not a finished production game and not yet a tested or signed APK. Android support is configured as an ARM64-only target in the project documentation; an actual APK still requires an Android export environment and device testing.
+## Prototype status
+This is a playable systems prototype, not a finished Resilient clone or production game. Visuals use primitive meshes, survivor behaviors are simplified, and combat, pathfinding, save/load, building collision/placement validation, and full device performance testing still need further development.
