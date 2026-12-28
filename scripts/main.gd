@@ -1179,7 +1179,7 @@ func _spawn_survivor(survivor_name: String, role: String, spawn_position: Vector
     collision.shape = shape
     npc.add_child(collision)
     _make_humanoid_visual(npc, tint, false, 0)
-    _attach_glb_character(npc, "res://assets/characters/survivor.glb")
+    _attach_glb_character(npc, "res://assets/characters/UAL2_Standard.glb")
     var label := Label3D.new()
     label.text = survivor_name + " • " + role
     label.position.y = 1.35
@@ -1964,7 +1964,7 @@ func _spawn_zombie(spawn_override: Vector3 = Vector3.ZERO) -> void:
     collision.shape = shape
     zombie.add_child(collision)
     _make_zombie_visual(zombie, type_index)
-    var zombie_model_paths := ["res://assets/characters/zombie_walker.glb", "res://assets/characters/zombie_runner.glb", "res://assets/characters/zombie_brute.glb", "res://assets/characters/zombie_frost.glb"]
+    var zombie_model_paths := ["res://assets/characters/UAL2_Standard.glb", "res://assets/characters/UAL2_Standard.glb", "res://assets/characters/UAL2_Standard.glb", "res://assets/characters/UAL2_Standard.glb"]
     _attach_glb_character(zombie, zombie_model_paths[type_index])
     if type_index == 1:
         zombie.scale = Vector3(0.88, 0.94, 0.88)
