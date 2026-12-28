@@ -1122,6 +1122,7 @@ func _scavenge() -> void:
     planks += randi_range(0, 2)
     _say("Scavenged " + String(poi_nodes[best].name) + ". Supplies recovered!")
 
+
 func _cycle_job() -> void:
     if npc_nodes.is_empty():
         return
@@ -1130,9 +1131,10 @@ func _cycle_job() -> void:
     var current: int = roles.find(String(npc.get_meta("role")))
     var next_role: String = roles[(current + 1) % roles.size()]
     npc.set_meta("role", next_role)
-    var label := npc.get_child(2) as Label3D
-    if label:
-        label.text = npc.name + " • " + next_role
+    for child in npc.get_children():
+        if child is Label3D:
+            child.text = npc.name + " • " + next_role
+            break
     _say(npc.name + " assigned to " + next_role + ".")
 
 func _talk() -> void:
