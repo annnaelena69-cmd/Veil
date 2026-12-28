@@ -1363,10 +1363,10 @@ func _update_npc_team_support(delta: float) -> void:
                     if cooldown <= 0.0 and defender.global_position.distance_to(zombie.global_position) < 2.8:
                         var damage := 4.0 if String(defender.get_meta("role", "")) == "Guard" else 3.0
                         zombie.set_meta("health", float(zombie.get_meta("health", 30.0)) - damage)
+                        zombie.set_meta("hit_anim_timer", 0.42)
                         defender.set_meta("combat_cooldown", 1.4)
             if float(zombie.get_meta("health", 30.0)) <= 0.0:
-                zombie_nodes.erase(zombie)
-                zombie.queue_free()
+                _kill_zombie_with_animation(zombie)
                 _say("A survivor team coordinated and secured the perimeter.")
 
 func _update_social_life(delta: float) -> void:
@@ -2202,7 +2202,14 @@ func _update_zombies(delta: float) -> void:
                     nearest_npc.queue_free()
 
         var attacking := player_distance < 1.9 or (nearest_npc != null and nearest_d < 1.9)
-        zombie.set_meta("animation_state", "attack" if attacking else ("run" if moving and zombie_type == "Runner" else ("walk" if moving else "idle")))
+        var hit_anim_timer := maxf(0.0, float(zombie.get_meta("hit_anim_timer", 0.0)) - delta)
+        zombie.set_meta("hit_anim_timer", hit_anim_timer)
+        var zombie_anim_state := "attack" if attacking else ("run" if moving and zombie_type == "Runner" else ("walk" if moving else "idle"))
+        if float(zombie.get_meta("health", 1.0)) <= 0.0:
+            zombie_anim_state = "death"
+        elif hit_anim_timer > 0.0:
+            zombie_anim_state = "hit"
+        zombie.set_meta("animation_state", zombie_anim_state)
         var attack_phase := maxf(0.0, float(zombie.get_meta("attack_phase", 0.0)) - delta)
         zombie.set_meta("attack_phase", attack_phase)
         var anim_time := float(zombie.get_meta("anim_time", 0.0)) + delta * (7.2 if moving else (5.2 if attacking else 1.8))
@@ -2553,6 +2560,19 @@ func _eat() -> void:
     player_health = minf(100.0, player_health + 5.0)
     _say("You ate a ration. Hunger restored.")
 
+func _kill_zombie_with_animation(zombie: CharacterBody3D) -> void:
+    if not is_instance_valid(zombie):
+        return
+    zombie_nodes.erase(zombie)
+    zombie.set_meta("health", 0.0)
+    zombie.set_meta("animation_state", "death")
+    zombie.set_collision_layer(0)
+    zombie.set_collision_mask(0)
+    zombie.velocity = Vector3.ZERO
+    var cleanup_timer := get_tree().create_timer(0.9)
+    cleanup_timer.timeout.connect(Callable(zombie, "queue_free"))
+
+
 func _attack() -> void:
     if attack_cooldown > 0.0:
         return
@@ -2564,9 +2584,14 @@ func _attack() -> void:
             nearest = d
             target = zombie
     if target:
-        zombie_nodes.erase(target)
-        target.queue_free()
-        _say("You drove back the nearby infected.")
+        target.set_meta("health", float(target.get_meta("health", 30.0)) - 18.0)
+        target.set_meta("hit_anim_timer", 0.42)
+        if float(target.get_meta("health", 0.0)) <= 0.0:
+            _kill_zombie_with_animation(target)
+            _say("You eliminated the nearby infected.")
+        else:
+            target.set_meta("ai_state", "Hunting")
+            _say("The infected staggered from your strike.")
     else:
         _say("No threat close enough.")
     attack_cooldown = 0.8
